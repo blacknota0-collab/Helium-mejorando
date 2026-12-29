@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import com.example.data.model.Agent
 import com.example.data.model.AppSettings
 import com.example.data.model.ArchivedChat
@@ -209,34 +210,32 @@ class LocalStoreRepository(private val context: Context) {
     }
 
     fun updateSettings(settings: AppSettings) {
-        prefs.edit()
-            .putString("sobre", settings.aboutUser.take(500))
-            .putBoolean("breve", settings.briefReplies)
-            .putBoolean("liberar", settings.autoFreeMemory)
-            .putInt("idle_release_min", settings.idleReleaseMinutes.coerceIn(2, 30))
-            .putBoolean("ahorro", settings.autoPowerSaver)
-            .putInt("tema", settings.themeMode)
-            .putFloat("letra", settings.fontScale)
-            .putBoolean("compacto", settings.compactMode)
-            .putBoolean("grandes", settings.largeButtons)
-            .putInt("color", settings.accentIndex)
-            .putInt("lado", settings.splitPaneMode)
-            .putBoolean("smart_routing", settings.smartRouting)
-            .putInt("pro_ctx_tokens", settings.proContextTokens)
-            .putInt("fast_ctx_tokens", settings.fastContextTokens)
-            .putInt("pro_min_ram_mb", settings.proMinFreeRamMb)
-            .putString("fast_model_name", settings.fastModelDisplayName)
-            .putString("pro_model_name", settings.proModelDisplayName)
-            .putFloat("thermal_pause_c", settings.thermalPauseTempC.coerceIn(38f, 45f))
-            .putFloat("tts_speed", settings.ttsSpeed.coerceIn(0.6f, 2.0f))
-            .putBoolean("ocr_full_pdf", settings.ocrFullPdf)
-            .putString("memory_facts", JSONArray(settings.memoryFacts.take(40)).toString())
-            .apply {
-                if (settings.backupFolderUri != null) putString("carpeta", settings.backupFolderUri)
-                if (settings.lastBackupSignature != null) putString("firma", settings.lastBackupSignature)
-                else remove("firma")
-            }
-            .apply()
+        prefs.edit {
+            putString("sobre", settings.aboutUser.take(500))
+            putBoolean("breve", settings.briefReplies)
+            putBoolean("liberar", settings.autoFreeMemory)
+            putInt("idle_release_min", settings.idleReleaseMinutes.coerceIn(2, 30))
+            putBoolean("ahorro", settings.autoPowerSaver)
+            putInt("tema", settings.themeMode)
+            putFloat("letra", settings.fontScale)
+            putBoolean("compacto", settings.compactMode)
+            putBoolean("grandes", settings.largeButtons)
+            putInt("color", settings.accentIndex)
+            putInt("lado", settings.splitPaneMode)
+            putBoolean("smart_routing", settings.smartRouting)
+            putInt("pro_ctx_tokens", settings.proContextTokens)
+            putInt("fast_ctx_tokens", settings.fastContextTokens)
+            putInt("pro_min_ram_mb", settings.proMinFreeRamMb)
+            putString("fast_model_name", settings.fastModelDisplayName)
+            putString("pro_model_name", settings.proModelDisplayName)
+            putFloat("thermal_pause_c", settings.thermalPauseTempC.coerceIn(38f, 45f))
+            putFloat("tts_speed", settings.ttsSpeed.coerceIn(0.6f, 2.0f))
+            putBoolean("ocr_full_pdf", settings.ocrFullPdf)
+            putString("memory_facts", JSONArray(settings.memoryFacts.take(40)).toString())
+            if (settings.backupFolderUri != null) putString("carpeta", settings.backupFolderUri)
+            if (settings.lastBackupSignature != null) putString("firma", settings.lastBackupSignature)
+            else remove("firma")
+        }
     }
 
     fun getChatModelMode(chatFile: File): ModelMode? {
@@ -245,25 +244,25 @@ class LocalStoreRepository(private val context: Context) {
     }
 
     fun setChatModelMode(chatFile: File, mode: ModelMode) {
-        prefs.edit().putString("model_mode_${chatFile.name}", mode.name).apply()
+        prefs.edit { putString("model_mode_${chatFile.name}", mode.name) }
     }
 
     fun setBackupFolder(uri: String) {
-        prefs.edit().putString("carpeta", uri).remove("firma").apply()
+        prefs.edit { putString("carpeta", uri).remove("firma") }
     }
 
     fun setBackupSignature(signature: String) {
-        prefs.edit().putString("firma", signature).apply()
+        prefs.edit { putString("firma", signature) }
     }
 
     fun getDraft(chatFile: File): String = prefs.getString("borrador_${chatFile.name}", "") ?: ""
     fun saveDraft(chatFile: File, text: String) {
-        prefs.edit().putString("borrador_${chatFile.name}", text).apply()
+        prefs.edit { putString("borrador_${chatFile.name}", text) }
     }
 
     fun getReplyLengthOverride(chatFile: File): Int = prefs.getInt("largo_${chatFile.name}", 0)
     fun setReplyLengthOverride(chatFile: File, mode: Int) {
-        prefs.edit().putInt("largo_${chatFile.name}", mode).apply()
+        prefs.edit { putInt("largo_${chatFile.name}", mode) }
     }
 
     // ---------- Chat File Naming ----------
@@ -490,12 +489,12 @@ class LocalStoreRepository(private val context: Context) {
     fun getStudyTo(file: File): Int = prefs.getInt("study_to_${file.name}", 0)
 
     fun setStudySelection(file: File, docs: Set<String>, mix: Boolean, fromPage: Int, toPage: Int) {
-        prefs.edit()
-            .putStringSet("study_docs_${file.name}", docs.toSet())
-            .putBoolean("study_mix_${file.name}", mix)
-            .putInt("study_from_${file.name}", fromPage)
-            .putInt("study_to_${file.name}", toPage)
-            .apply()
+        prefs.edit {
+            putStringSet("study_docs_${file.name}", docs.toSet())
+            putBoolean("study_mix_${file.name}", mix)
+            putInt("study_from_${file.name}", fromPage)
+            putInt("study_to_${file.name}", toPage)
+        }
     }
 
     fun setTag(file: File, tag: String) {
@@ -509,7 +508,7 @@ class LocalStoreRepository(private val context: Context) {
         if (file.name in readJsonArray(fPinned).toStringList()) togglePinned(file)
         if (file.name in readJsonArray(fStudy).toStringList()) toggleStudyMode(file)
         setTag(file, "")
-        prefs.edit().remove("largo_${file.name}").remove("borrador_${file.name}").apply()
+        prefs.edit { remove("largo_${file.name}").remove("borrador_${file.name}") }
     }
 
     private fun toggleStringInArray(file: File, value: String) {
@@ -1212,10 +1211,10 @@ class LocalStoreRepository(private val context: Context) {
     fun getPinnedNote(chatFile: File): String = prefs.getString("pin_note_${chatFile.name}", "") ?: ""
     fun setPinnedNote(chatFile: File, note: String) {
         val clean = note.trim().take(240)
-        prefs.edit().apply {
+        prefs.edit {
             if (clean.isEmpty()) remove("pin_note_${chatFile.name}")
             else putString("pin_note_${chatFile.name}", clean)
-        }.apply()
+        }
     }
 
     // ---------- Generation Metrics (cache en memoria) ----------
