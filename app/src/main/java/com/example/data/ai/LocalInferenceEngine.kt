@@ -8,6 +8,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.os.Build
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 import android.os.Debug
 import android.os.Process
 import android.os.SystemClock
@@ -245,11 +247,11 @@ class LocalInferenceEngine(
         val target = if (max(raw.width, raw.height) > maxDimension) {
             val ratio = maxDimension.toFloat() / max(raw.width, raw.height)
             Bitmap.createScaledBitmap(
-                raw,
-                (raw.width * ratio).toInt().coerceAtLeast(1),
-                (raw.height * ratio).toInt().coerceAtLeast(1),
-                true,
-            ).also { scaled -> if (scaled !== raw) raw.recycle() }
+               raw.scale(
+    (raw.width * ratio).toInt().coerceAtLeast(1),
+    (raw.height * ratio).toInt().coerceAtLeast(1),
+    true,
+).also { scaled -> if (scaled !== raw) raw.recycle() }
         } else {
             raw
         }
@@ -265,7 +267,7 @@ class LocalInferenceEngine(
 
         // Flatten alpha onto white so transparent WebP/PNG diagrams never turn black in JPEG
         val flat = if (argb.hasAlpha()) {
-            Bitmap.createBitmap(argb.width, argb.height, Bitmap.Config.ARGB_8888).also { out ->
+            createBitmap(argb.width, argb.height, Bitmap.Config.ARGB_8888).also { out ->
                 Canvas(out).apply {
                     drawColor(Color.WHITE)
                     drawBitmap(argb, 0f, 0f, null)
@@ -306,22 +308,21 @@ class LocalInferenceEngine(
         )
         if (direct != null) return direct
 
-        // Fallback: ImageDecoder handles WebP/HEIF/AVIF that BitmapFactory may miss on old APIs
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            runCatching {
-                ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
-                    val maxRaw = max(info.size.width, info.size.height)
-                    if (maxRaw > maxDimension) {
-                        val scale = maxDimension.toFloat() / maxRaw
-                        decoder.setTargetSize(
-                            (info.size.width * scale).toInt().coerceAtLeast(1),
-                            (info.size.height * scale).toInt().coerceAtLeast(1),
-                        )
-                    }
-                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                    decoder.isMutableRequired = false
-                }
-            }.getOrNull()
+        // Fallback: ImageDecoder handles WebP/HEIF/AVIF that BitmapFactory may miss
+return runCatching {
+    ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+        val maxRaw = max(info.size.width, info.size.height)
+        if (maxRaw > maxDimension) {
+            val scale = maxDimension.toFloat() / maxRaw
+            decoder.setTargetSize(
+                (info.size.width * scale).toInt().coerceAtLeast(1),
+                (info.size.height * scale).toInt().coerceAtLeast(1),
+            )
+        }
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        decoder.isMutableRequired = false
+    }
+}.getOrNull()
         } else {
             null
         }
@@ -487,7 +488,7 @@ class LocalInferenceEngine(
             ConversationConfig(samplerConfig = sampler)
         }
         val imageBytes = if (hasImage) {
-            withContext(Dispatchers.IO) { prepareInferenceImageBytes(imageFile!!) }
+            withContext(Dispatchers.IO) { prepareInferenceImageBytes(imageFile) }
         } else null
         val conv = withContext(Dispatchers.IO) { eng.createConversation(config) }
         streamingHandle = conv
@@ -496,10 +497,10 @@ class LocalInferenceEngine(
         return try {
             conv.use { c ->
                 val flow = if (imageBytes == null) {
-                    c.sendMessageAsync(prompt)
+                    c.sendMessageStream(prompt)
                 } else {
                     // Always place image content strictly BEFORE text prompt
-                    c.sendMessageAsync(
+                    c.sendMessageStream(
                         Contents.of(
                             Content.ImageBytes(imageBytes),
                             Content.Text(prompt),
@@ -577,7 +578,7 @@ class LocalInferenceEngine(
         }
 
         val imageBytes = if (hasImage) {
-            withContext(Dispatchers.IO) { prepareInferenceImageBytes(imageFile!!) }
+            withContext(Dispatchers.IO) { prepareInferenceImageBytes(imageFile) }
         } else null
         streamingHandle = conv
         val sb = StringBuilder(512)
@@ -587,10 +588,10 @@ class LocalInferenceEngine(
         var lastEmitMs = 0L
         return try {
             val flow = if (imageBytes == null) {
-                conv.sendMessageAsync(prompt)
+                conv.sendMessageStream(prompt)
             } else {
                 // Always place image content strictly BEFORE text prompt
-                conv.sendMessageAsync(
+                conv.sendMessagestream(
                     Contents.of(
                         Content.ImageBytes(imageBytes),
                         Content.Text(prompt),
