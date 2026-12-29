@@ -1,9 +1,12 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">Chat Local</string>
     <string name="action_ask_chat_local">Preguntar a Chat Local</string>
     <string name="shortcut_new_message">Nuevo mensaje</string>
     <string name="shortcut_studio">Estudio de imagen</string>
     <string name="shortcut_quiz">Cuestionario</string>
+    <string name="widget_new_message">💬\nMensaje</string>
+    <string name="widget_note">📝\nNota</string>
+    <string name="widget_quiz">🎓\nQuiz</string>
     <string name="tab_chats">Chats</string>
     <string name="tab_groups">Grupos</string>
     <string name="tab_tools">Herramientas</string>
@@ -32,7 +35,7 @@
     <string name="image_studio_subtitle_ready">QNN + MNN · Sin censura · 100% offline</string>
     <string name="image_studio_subtitle_pending">Motor nativo pendiente de compilar en GitHub</string>
     <string name="image_studio_tab_generate">Generar</string>
-    <string name="image_studio_tab_gallery">Galería (%1$d)</string>
+    <string name="image_studio_tab_gallery" tools:ignore="PluralsCandidate">Galería (%1$d)</string>
     <string name="image_studio_unload_desc">Liberar motor de imagen</string>
     <string name="image_studio_generate_cta">Generar imagen local</string>
     <string name="image_studio_stop_cta">Detener generación</string>
