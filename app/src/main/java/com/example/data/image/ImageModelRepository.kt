@@ -3,10 +3,13 @@ package com.example.data.image
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
+import android.icu.text.Collator
 import android.os.Build
 import android.os.Environment
+import android.os.FileUtils
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.system.Os
 import com.example.data.util.AppUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -25,6 +28,10 @@ class ImageModelRepository(private val context: Context) {
 
     private companion object {
         const val COPY_BUFFER = 64 * 1024
+        val RX_SANITIZE_SLUG = Regex("[^a-z0-9_\\-]+")
+        val RX_QNN_SUFFIX = Regex("_qnn\\d+\\.\\d+_8gen\\d+", RegexOption.IGNORE_CASE)
+        val RX_GEN_SUFFIX = Regex("_8gen\\d+", RegexOption.IGNORE_CASE)
+        val RX_SEPARATORS = Regex("[_\\-]+")
     }
 
     private fun writeAtomically(file: File, content: String) =
@@ -39,7 +46,7 @@ class ImageModelRepository(private val context: Context) {
     private fun sanitizeSlug(raw: String): String {
         val base = raw.removeSuffix(".zip")
             .lowercase()
-            .replace(Regex("[^a-z0-9_\\-]+"), "_")
+            .replace(RX_SANITIZE_SLUG, "_")
             .trim('_', '-')
             .take(48)
         return base.ifBlank { "modelo_${System.currentTimeMillis() / 1000}" }
@@ -47,17 +54,22 @@ class ImageModelRepository(private val context: Context) {
 
     private fun prettifyName(raw: String): String =
         raw.removeSuffix(".zip")
-            .replace(Regex("_qnn\\d+\\.\\d+_8gen\\d+", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("_8gen\\d+", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("[_\\-]+"), " ")
+            .replace(RX_QNN_SUFFIX, "")
+            .replace(RX_GEN_SUFFIX, "")
+            .replace(RX_SEPARATORS, " ")
             .trim()
             .replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
             .ifBlank { "Modelo SD" }
 
     fun listModels(): List<LocalImageModel> {
         val dirs = modelsRootDir.listFiles().orEmpty().filter { it.isDirectory }
+        val collator = runCatching {
+            Collator.getInstance().apply { strength = Collator.SECONDARY }
+        }.getOrNull()
         return dirs.mapNotNull { dir -> inspectModelDir(dir) }
-            .sortedBy { it.name.lowercase() }
+            .sortedWith { a, b ->
+                collator?.compare(a.name, b.name) ?: a.name.compareTo(b.name, ignoreCase = true)
+            }
     }
 
     private fun inspectModelDir(dir: File): LocalImageModel? {
@@ -140,15 +152,21 @@ class ImageModelRepository(private val context: Context) {
                                 error("Ruta no permitida dentro del .zip: $entryName")
                             }
                             outFile.parentFile?.mkdirs()
-                            FileOutputStream(outFile).buffered(COPY_BUFFER).use { fos ->
-                                var read: Int
-                                while (zis.read(buffer).also { read = it } != -1) {
-                                    fos.write(buffer, 0, read)
-                                    totalBytes += read
-                                    if (totalBytes >= nextSpaceCheckBytes) {
-                                        nextSpaceCheckBytes = totalBytes + 64L * 1024L * 1024L
-                                        if (!AppUtils.hasEnoughStorage(modelsRootDir, 0L)) {
-                                            error("El almacenamiento se está llenando; importación cancelada para proteger el sistema.")
+                            FileOutputStream(outFile).use { rawFos ->
+                                if (entry.size > 0L) {
+                                    // Preallocate contiguous blocks on UFS 4.0 to avoid fragmentation & mid-write ENOSPC
+                                    runCatching { Os.posix_fallocate(rawFos.fd, 0L, entry.size) }
+                                }
+                                rawFos.buffered(COPY_BUFFER).use { fos ->
+                                    var read: Int
+                                    while (zis.read(buffer).also { read = it } != -1) {
+                                        fos.write(buffer, 0, read)
+                                        totalBytes += read
+                                        if (totalBytes >= nextSpaceCheckBytes) {
+                                            nextSpaceCheckBytes = totalBytes + 64L * 1024L * 1024L
+                                            if (!AppUtils.hasEnoughStorage(modelsRootDir, 0L)) {
+                                                error("El almacenamiento se está llenando; importación cancelada para proteger el sistema.")
+                                            }
                                         }
                                     }
                                 }
@@ -511,7 +529,13 @@ class ImageModelRepository(private val context: Context) {
             val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                 ?: error("No se pudo crear el archivo en Galería")
             resolver.openOutputStream(uri)?.use { out ->
-                record.file.inputStream().use { it.copyTo(out) }
+                record.file.inputStream().use { input ->
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        FileUtils.copy(input, out)
+                    } else {
+                        input.copyTo(out)
+                    }
+                }
             } ?: error("No se pudo escribir la imagen")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 values.clear()

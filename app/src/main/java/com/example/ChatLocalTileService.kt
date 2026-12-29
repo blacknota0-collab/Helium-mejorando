@@ -12,8 +12,17 @@ import android.service.quicksettings.TileService
  */
 class ChatLocalTileService : TileService() {
 
+    override fun onTileAdded() {
+        super.onTileAdded()
+        refreshTile()
+    }
+
     override fun onStartListening() {
         super.onStartListening()
+        refreshTile()
+    }
+
+    private fun refreshTile() {
         qsTile?.let { tile ->
             tile.state = Tile.STATE_INACTIVE
             tile.label = getString(R.string.app_name)

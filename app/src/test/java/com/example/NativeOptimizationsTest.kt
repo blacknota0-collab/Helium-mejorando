@@ -124,4 +124,16 @@ class NativeOptimizationsTest {
         assertEquals("", info.processStateLabel)
         assertEquals(0L, info.lastCpuTimeMs)
     }
+
+    @Test
+    fun appUtilsNativeTextHelpersFormatProperly() {
+        val escaped = com.example.data.util.AppUtils.escapeHtml("<b>Hola & adiós</b>")
+        assertTrue(escaped.contains("&lt;b&gt;"))
+        assertTrue(escaped.contains("&amp;"))
+
+        assertEquals("", com.example.data.util.AppUtils.formatLocalizedList(emptyList()))
+        assertEquals("Uno", com.example.data.util.AppUtils.formatLocalizedList(listOf("Uno")))
+        val joined = com.example.data.util.AppUtils.formatLocalizedList(listOf("Uno", "Dos", "Tres"))
+        assertTrue(joined.contains("Uno") && joined.contains("Dos") && joined.contains("Tres"))
+    }
 }

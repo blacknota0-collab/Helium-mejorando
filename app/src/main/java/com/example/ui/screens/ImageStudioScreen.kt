@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.app.Activity
 import android.app.KeyguardManager
+import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,6 +24,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -168,6 +170,19 @@ fun ImageStudioView(
     LaunchedEffect(Unit) {
         viewModel.refreshImageStudio()
         viewModel.refreshThermalStatus()
+    }
+
+    // Keep screen awake cleanly via window flag during active generation/batches (zero WakeLock needed).
+    DisposableEffect(studio.isGenerating, context) {
+        val window = (context as? Activity)?.window
+        if (studio.isGenerating) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            if (studio.isGenerating) {
+                window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
     }
 
     // Podamos selectedIds solo cuando el conjunto de IDs de la galería cambia realmente

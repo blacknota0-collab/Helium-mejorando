@@ -2,12 +2,14 @@ package com.example.data.voice
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import com.example.data.model.TextProcessing
 import java.util.Calendar
+import java.util.Locale
 
 object ReminderParser {
     // Regex precompiladas: antes se creaban en cada llamada y se llaman en cada pulsación de Enviar.
@@ -112,6 +114,13 @@ class VoiceController(context: Context) {
         isReady = status == TextToSpeech.SUCCESS
         if (isReady) {
             runCatching {
+                val targetLang = Locale.getDefault().language
+                val offlineVoice = tts.voices
+                    ?.filter { !it.isNetworkConnectionRequired && it.locale.language.equals(targetLang, ignoreCase = true) }
+                    ?.maxByOrNull { it.quality }
+                if (offlineVoice != null) {
+                    tts.voice = offlineVoice
+                }
                 tts.setSpeechRate(currentSpeechRate)
                 tts.setOnUtteranceProgressListener(progressListener)
             }
@@ -262,7 +271,13 @@ class SpeechDictationController(
         override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
     }
 
-    fun isAvailable(): Boolean = android.speech.SpeechRecognizer.isRecognitionAvailable(appContext)
+    fun isOnDeviceAvailable(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            runCatching { android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext) }
+                .getOrDefault(false)
+
+    fun isAvailable(): Boolean =
+        isOnDeviceAvailable() || android.speech.SpeechRecognizer.isRecognitionAvailable(appContext)
 
     fun startListening() {
         if (isListening) return
@@ -271,12 +286,17 @@ class SpeechDictationController(
             return
         }
         runCatching {
-            val sr = recognizer ?: android.speech.SpeechRecognizer
-                .createSpeechRecognizer(appContext)
-                .also {
+            val sr = recognizer ?: run {
+                val created = if (isOnDeviceAvailable() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    android.speech.SpeechRecognizer.createOnDeviceSpeechRecognizer(appContext)
+                } else {
+                    android.speech.SpeechRecognizer.createSpeechRecognizer(appContext)
+                }
+                created.also {
                     it.setRecognitionListener(recognitionListener)
                     recognizer = it
                 }
+            }
             val intent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(
                     android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
@@ -284,7 +304,7 @@ class SpeechDictationController(
                 )
                 putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, java.util.Locale.getDefault())
+                putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
             }
             sr.startListening(intent)
         }.onFailure {

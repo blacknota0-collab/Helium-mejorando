@@ -630,6 +630,12 @@ fun ToolOverlayHost(
                                     StatusLine("Procesador (SoC)", info.socLabel)
                                 }
                                 StatusLine("Proceso worker", ":ai_worker (aislado)")
+                                val isBgRestricted = remember(context) {
+                                    com.example.data.util.RuntimeDiagnostics.isBackgroundRestricted(context)
+                                }
+                                if (isBgRestricted) {
+                                    StatusLine("Restricción en 2.º plano", "Activa (One UI puede pausar lotes)")
+                                }
                                 state.imageStudio.thermalSnapshot.thermalHeadroom?.let { hr ->
                                     StatusLine("Margen térmico (10 s)", com.example.data.image.ThermalGuard.formatHeadroom(hr))
                                 }

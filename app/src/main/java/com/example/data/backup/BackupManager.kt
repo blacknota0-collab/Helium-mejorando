@@ -9,11 +9,14 @@ import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
+import android.os.Build
+import android.os.FileUtils
 import android.provider.DocumentsContract
 import android.text.StaticLayout
 import android.text.TextPaint
 import com.example.data.model.AppSettings
 import com.example.data.repository.LocalStoreRepository
+import com.example.data.util.AppUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -93,16 +96,20 @@ class BackupManager(
     }
 
     /**
-     * Copia un archivo manteniendo un buffer compartido; evita `copyTo` que aloca
-     * un buffer nuevo de 8KB por cada invocación.
+     * Copia un archivo usando `FileUtils.copy` (kernel-level, sin pasar por heap)
+     * en Android 10+ y el buffer reutilizable en API 24–28.
      */
     private fun copyFileBuffered(src: File, dst: File, buffer: ByteArray) {
         dst.parentFile?.mkdirs()
         src.inputStream().use { input ->
             dst.outputStream().use { output ->
-                var read: Int
-                while (input.read(buffer).also { read = it } > 0) {
-                    output.write(buffer, 0, read)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    FileUtils.copy(input, output)
+                } else {
+                    var read: Int
+                    while (input.read(buffer).also { read = it } > 0) {
+                        output.write(buffer, 0, read)
+                    }
                 }
             }
         }
@@ -121,6 +128,10 @@ class BackupManager(
 
     suspend fun exportBackupToUri(uri: Uri, settings: AppSettings): Int = withContext(Dispatchers.IO) {
         val files = repo.allBackupFiles()
+        val estimatedBytes = files.sumOf { it.length() }
+        check(AppUtils.hasEnoughStorage(repo.cacheDir, estimatedBytes / 2L, reserveBytes = 64L * 1024L * 1024L)) {
+            "Espacio libre insuficiente para preparar la copia de seguridad"
+        }
         context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
             writeZipBackup(out, settings, files)
         } ?: error("No se pudo escribir el archivo ZIP")
@@ -133,6 +144,10 @@ class BackupManager(
         val folderUriStr = settings.backupFolderUri ?: return@withContext if (force) "Primero elige una carpeta de copias" else null
         val files = repo.allBackupFiles()
         if (files.isEmpty() && settings.aboutUser.isBlank()) return@withContext null
+        val estimatedBytes = files.sumOf { it.length() }
+        if (!AppUtils.hasEnoughStorage(repo.cacheDir, estimatedBytes / 2L, reserveBytes = 64L * 1024L * 1024L)) {
+            return@withContext if (force) "Espacio libre insuficiente para crear la copia" else null
+        }
 
         val signature = files.joinToString { "${it.name}:${it.length()}:${it.lastModified()}" }.hashCode().toString() +
             settings.aboutUser + settings.briefReplies + settings.themeMode + settings.accentIndex +

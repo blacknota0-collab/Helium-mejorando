@@ -6,6 +6,7 @@ import android.content.Context
 import android.os.Build
 import android.os.StrictMode
 import android.util.Log
+import android.view.Choreographer
 import com.example.BuildConfig
 
 /**
@@ -52,6 +53,44 @@ object RuntimeDiagnostics {
     fun isLowRamDevice(context: Context): Boolean = runCatching {
         context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
     }.getOrDefault(false)
+
+    /** Returns true when Android/One UI restricts this app from running background work (API 28+). */
+    fun isBackgroundRestricted(context: Context): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            runCatching { context.getSystemService(ActivityManager::class.java)?.isBackgroundRestricted == true }
+                .getOrDefault(false)
+        } else {
+            false
+        }
+
+    /**
+     * Debug-only Choreographer frame monitor that logs dropped frames (> [thresholdMs])
+     * without external profiling libraries. Returns a stop callback.
+     */
+    fun startFrameDropMonitor(thresholdMs: Long = 24L): () -> Unit {
+        if (!BuildConfig.DEBUG) return {}
+        val choreographer = runCatching { Choreographer.getInstance() }.getOrNull() ?: return {}
+        var active = true
+        var lastFrameNs = 0L
+        val callback = object : Choreographer.FrameCallback {
+            override fun doFrame(frameTimeNanos: Long) {
+                if (!active) return
+                if (lastFrameNs != 0L) {
+                    val deltaMs = (frameTimeNanos - lastFrameNs) / 1_000_000L
+                    if (deltaMs > thresholdMs) {
+                        Log.d(TAG, "Frame drop: ${deltaMs}ms")
+                    }
+                }
+                lastFrameNs = frameTimeNanos
+                choreographer.postFrameCallback(this)
+            }
+        }
+        choreographer.postFrameCallback(callback)
+        return {
+            active = false
+            choreographer.removeFrameCallback(callback)
+        }
+    }
 
     /**
      * Checks `ActivityManager.getHistoricalProcessExitReasons` (API 30+) and returns the most recent

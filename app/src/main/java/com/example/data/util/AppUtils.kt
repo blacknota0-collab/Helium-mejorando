@@ -120,4 +120,26 @@ object AppUtils {
             Toast.makeText(context, toastMessage, Toast.LENGTH_SHORT).show()
         }
     }
+
+    /** Escapes HTML special characters using native `TextUtils.htmlEncode`. */
+    fun escapeHtml(text: String): String = android.text.TextUtils.htmlEncode(text)
+
+    /** Formats large numbers compactly (e.g. "1.2 K") using ICU `CompactDecimalFormat`. */
+    fun formatCompactNumber(value: Number): String = runCatching {
+        android.icu.text.CompactDecimalFormat
+            .getInstance(java.util.Locale.getDefault(), android.icu.text.CompactDecimalFormat.CompactStyle.SHORT)
+            .format(value)
+    }.getOrElse { value.toString() }
+
+    /** Joins list items according to device locale using ICU `ListFormatter` (API 26+). */
+    fun formatLocalizedList(items: List<String>): String {
+        if (items.isEmpty()) return ""
+        if (items.size == 1) return items[0]
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching { android.icu.text.ListFormatter.getInstance().format(items) }
+                .getOrElse { items.joinToString(", ") }
+        } else {
+            items.joinToString(", ")
+        }
+    }
 }
