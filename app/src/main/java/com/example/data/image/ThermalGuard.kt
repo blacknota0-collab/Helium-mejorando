@@ -35,17 +35,9 @@ object ThermalGuard {
 
     fun readSnapshot(context: Context, pauseTempC: Float = BATTERY_PAUSE_TEMP_C): ThermalSnapshot {
         val threshold = pauseTempC.coerceIn(38.0f, 45.0f)
-        val pm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            runCatching { context.getSystemService(PowerManager::class.java) }.getOrNull()
-        } else {
-            null
-        }
-        val statusLevel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            runCatching { pm?.currentThermalStatus ?: PowerManager.THERMAL_STATUS_NONE }
-                .getOrDefault(PowerManager.THERMAL_STATUS_NONE)
-        } else {
-            0
-        }
+        val pm = runCatching { context.getSystemService(PowerManager::class.java) }.getOrNull()
+        val statusLevel = runCatching { pm?.currentThermalStatus ?: PowerManager.THERMAL_STATUS_NONE }
+            .getOrDefault(PowerManager.THERMAL_STATUS_NONE)
         val headroom = readThermalHeadroom(pm)
 
         val sticky = runCatching { context.registerReceiver(null, BATTERY_FILTER) }.getOrNull()
@@ -63,22 +55,18 @@ object ThermalGuard {
             if (level >= 0 && scale > 0) ((level * 100f) / scale).toInt().coerceIn(0, 100) else null
         }.getOrNull()
 
-        val thermalHot = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            statusLevel >= PowerManager.THERMAL_STATUS_SEVERE
-        } else {
-            false
-        }
+        val thermalHot = statusLevel >= PowerManager.THERMAL_STATUS_SEVERE
         val headroomBucket = classifyHeadroom(headroom)
         val batteryHot = batteryTempC != null && batteryTempC >= threshold
         val shouldPause = thermalHot || batteryHot || headroomBucket >= 2
 
         val statusName = when {
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && statusLevel >= PowerManager.THERMAL_STATUS_CRITICAL -> "Crítico"
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && statusLevel >= PowerManager.THERMAL_STATUS_SEVERE -> "Alto (pausa recomendada)"
+            statusLevel >= PowerManager.THERMAL_STATUS_CRITICAL -> "Crítico"
+            statusLevel >= PowerManager.THERMAL_STATUS_SEVERE -> "Alto (pausa recomendada)"
             headroomBucket >= 2 -> "Límite térmico próximo"
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && statusLevel >= PowerManager.THERMAL_STATUS_MODERATE -> "Tibio"
+            statusLevel >= PowerManager.THERMAL_STATUS_MODERATE -> "Tibio"
             headroomBucket == 1 -> "Térmica elevada"
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && statusLevel >= PowerManager.THERMAL_STATUS_LIGHT -> "Templado"
+            statusLevel >= PowerManager.THERMAL_STATUS_LIGHT -> "Templado"
             else -> "Normal"
         }
         val headroomHint = if (headroom != null && headroom >= 0.70f) {
@@ -185,7 +173,6 @@ object ThermalGuard {
         context: Context,
         onChanged: (Int) -> Unit,
     ): () -> Unit {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return {}
         val pm = context.getSystemService(PowerManager::class.java) ?: return {}
         val listener = PowerManager.OnThermalStatusChangedListener { status -> onChanged(status) }
         runCatching { pm.addThermalStatusListener(context.mainExecutor, listener) }
