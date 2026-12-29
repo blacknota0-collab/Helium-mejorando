@@ -2,12 +2,17 @@ package com.example.data.util
 
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
+import android.app.ApplicationStartInfo
+import android.app.usage.UsageStatsManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
+import android.os.PowerManager
 import android.os.StrictMode
 import android.util.Log
 import android.view.Choreographer
 import com.example.BuildConfig
+import java.io.File
 
 /**
  * Native Android runtime diagnostics:
@@ -28,6 +33,12 @@ object RuntimeDiagnostics {
         val timestampMs: Long,
     )
 
+    data class ProcMemorySnapshot(
+        val vmRssMb: Long,
+        val vmSwapMb: Long,
+        val threads: Int,
+    )
+
     /** Enables non-fatal StrictMode checks in debug builds only. */
     fun enableDebugStrictMode() {
         if (!BuildConfig.DEBUG) return
@@ -44,6 +55,7 @@ object RuntimeDiagnostics {
                 .detectActivityLeaks()
                 .detectLeakedClosableObjects()
                 .detectLeakedSqlLiteObjects()
+                .setClassInstanceLimit(com.example.MainActivity::class.java, 1)
                 .penaltyLog()
                 .build(),
         )
@@ -155,6 +167,102 @@ object RuntimeDiagnostics {
             (am?.largeMemoryClass ?: am?.memoryClass ?: (rt.maxMemory() / 1_048_576L).toInt()).toLong()
         }.getOrDefault(rt.maxMemory() / 1_048_576L)
         return usedMb to limitMb.coerceAtLeast(usedMb)
+    }
+
+    /** Parses VmRSS, VmSwap (RAM Plus paging), and Threads from `/proc/self/status` text. */
+    fun parseProcStatus(raw: String): ProcMemorySnapshot? {
+        var rssKb = -1L
+        var swapKb = 0L
+        var threads = 0
+        raw.lineSequence().forEach { line ->
+            when {
+                line.startsWith("VmRSS:") -> rssKb = parseFirstLong(line) ?: rssKb
+                line.startsWith("VmSwap:") -> swapKb = parseFirstLong(line) ?: swapKb
+                line.startsWith("Threads:") -> threads = (parseFirstLong(line) ?: 0L).toInt()
+            }
+        }
+        if (rssKb < 0L && threads <= 0) return null
+        return ProcMemorySnapshot(
+            vmRssMb = (rssKb.coerceAtLeast(0L) / 1024L),
+            vmSwapMb = (swapKb.coerceAtLeast(0L) / 1024L),
+            threads = threads,
+        )
+    }
+
+    /** Reads live `/proc/self/status` to expose RSS, RAM Plus swap usage, and thread count. */
+    fun readProcSelfStatus(): ProcMemorySnapshot? = runCatching {
+        parseProcStatus(File("/proc/self/status").readText())
+    }.getOrNull()
+
+    private fun parseFirstLong(line: String): Long? {
+        var start = -1
+        for (i in line.indices) {
+            val ch = line[i]
+            if (ch in '0'..'9') {
+                if (start < 0) start = i
+            } else if (start >= 0) {
+                return line.substring(start, i).toLongOrNull()
+            }
+        }
+        return if (start >= 0) line.substring(start).toLongOrNull() else null
+    }
+
+    /** Reports runtime Vulkan hardware support and version for GPU/shader diagnostics. */
+    fun detectVulkanCapability(context: Context): String = runCatching {
+        val pm = context.packageManager
+        val hasLevel = pm.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_LEVEL)
+        val hasCompute = pm.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_COMPUTE)
+        val version = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            pm.systemAvailableFeatures
+                .firstOrNull { it.name == PackageManager.FEATURE_VULKAN_HARDWARE_VERSION }
+                ?.version
+        } else {
+            null
+        }
+        if (!hasLevel && version == null) return@runCatching "No disponible"
+        val verText = version?.let { v ->
+            val major = v ushr 22
+            val minor = (v ushr 12) and 0x3FF
+            "v$major.$minor"
+        } ?: "Sí"
+        if (hasCompute) "$verText (Compute)" else verText
+    }.getOrDefault("No disponible")
+
+    /** Returns true if the user exempted this app from Android/One UI battery optimization. */
+    fun isIgnoringBatteryOptimizations(context: Context): Boolean = runCatching {
+        context.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName) == true
+    }.getOrDefault(false)
+
+    /** Maps a UsageStatsManager standby bucket code to a readable Spanish label. */
+    fun classifyStandbyBucket(bucket: Int): String = when (bucket) {
+        UsageStatsManager.STANDBY_BUCKET_ACTIVE -> "Activo"
+        UsageStatsManager.STANDBY_BUCKET_WORKING_SET -> "En uso"
+        UsageStatsManager.STANDBY_BUCKET_FREQUENT -> "Frecuente"
+        UsageStatsManager.STANDBY_BUCKET_RARE -> "Raro (ahorro)"
+        UsageStatsManager.STANDBY_BUCKET_RESTRICTED -> "Restringido"
+        else -> "Estándar ($bucket)"
+    }
+
+    /** Reads the current App Standby bucket (API 28+). */
+    fun getAppStandbyBucketLabel(context: Context): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return ""
+        return runCatching {
+            val usm = context.getSystemService(UsageStatsManager::class.java) ?: return ""
+            classifyStandbyBucket(usm.appStandbyBucket)
+        }.getOrDefault("")
+    }
+
+    /** Reads cold/warm startup time to first frame via ApplicationStartInfo (Android 15+). */
+    fun getLastStartupDurationMs(context: Context): Long? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return null
+        return runCatching {
+            val am = context.getSystemService(ActivityManager::class.java) ?: return null
+            val info = am.getHistoricalProcessStartReasons(1).firstOrNull() ?: return null
+            val timestamps = info.startupTimestamps
+            val launch = timestamps[ApplicationStartInfo.START_TIMESTAMP_LAUNCH] ?: return null
+            val firstFrame = timestamps[ApplicationStartInfo.START_TIMESTAMP_FIRST_FRAME] ?: return null
+            ((firstFrame - launch) / 1_000_000L).takeIf { it > 0L }
+        }.getOrNull()
     }
 
     private fun formatExitInfo(info: ApplicationExitInfo): ExitSummary {

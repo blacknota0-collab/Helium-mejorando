@@ -143,4 +143,32 @@ class NativeOptimizationsTest {
         assertEquals("cancelado", ex.message)
         assertTrue(ex.stackTrace.isEmpty())
     }
+
+    @Test
+    fun procStatusParserExtractsRssSwapAndThreads() {
+        val sample = """
+            Name:   com.example
+            State:  S (sleeping)
+            VmRSS:   2048000 kB
+            VmSwap:    51200 kB
+            Threads:        42
+        """.trimIndent()
+        val parsed = RuntimeDiagnostics.parseProcStatus(sample)
+        assertTrue(parsed != null)
+        assertEquals(2000L, parsed!!.vmRssMb)
+        assertEquals(50L, parsed.vmSwapMb)
+        assertEquals(42, parsed.threads)
+    }
+
+    @Test
+    fun standbyBucketClassifierReturnsSpanishLabels() {
+        assertEquals(
+            "Activo",
+            RuntimeDiagnostics.classifyStandbyBucket(android.app.usage.UsageStatsManager.STANDBY_BUCKET_ACTIVE),
+        )
+        assertEquals(
+            "Restringido",
+            RuntimeDiagnostics.classifyStandbyBucket(android.app.usage.UsageStatsManager.STANDBY_BUCKET_RESTRICTED),
+        )
+    }
 }

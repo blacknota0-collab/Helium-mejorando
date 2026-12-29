@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.app.Activity
 import android.app.KeyguardManager
+import android.os.PowerManager
 import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -172,15 +173,20 @@ fun ImageStudioView(
         viewModel.refreshThermalStatus()
     }
 
-    // Keep screen awake cleanly via window flag during active generation/batches (zero WakeLock needed).
+    // Keep screen awake cleanly via window flag + sustained performance mode during active generation.
     DisposableEffect(studio.isGenerating, context) {
-        val window = (context as? Activity)?.window
+        val activity = context as? Activity
+        val window = activity?.window
+        val pm = context.getSystemService(PowerManager::class.java)
+        val supportsSustained = pm?.isSustainedPerformanceModeSupported == true
         if (studio.isGenerating) {
             window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (supportsSustained) runCatching { window?.setSustainedPerformanceMode(true) }
         }
         onDispose {
             if (studio.isGenerating) {
                 window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                if (supportsSustained) runCatching { window?.setSustainedPerformanceMode(false) }
             }
         }
     }
@@ -486,12 +492,24 @@ fun ImageStudioView(
                 }
             },
             onRequestDeviceUnlock = {
-                @Suppress("DEPRECATION")
-                val intent = keyguard?.createConfirmDeviceCredentialIntent(
-                    "Bóveda privada",
-                    "Confirma tu identidad para abrir las imágenes ocultas",
+                val activity = context as? Activity
+                val prompted = activity != null && com.example.data.util.BiometricAuthHelper.promptUnlock(
+                    activity = activity,
+                    title = "Bóveda privada",
+                    subtitle = "Usa tu huella o bloqueo para abrir las imágenes ocultas",
+                    onSuccess = { viewModel.markVaultUnlockedFromDevice() },
+                    onError = { msg ->
+                        if (msg.isNotBlank()) viewModel.emitToast(msg)
+                    },
                 )
-                if (intent != null) deviceUnlockLauncher.launch(intent)
+                if (!prompted) {
+                    @Suppress("DEPRECATION")
+                    val intent = keyguard?.createConfirmDeviceCredentialIntent(
+                        "Bóveda privada",
+                        "Confirma tu identidad para abrir las imágenes ocultas",
+                    )
+                    if (intent != null) deviceUnlockLauncher.launch(intent)
+                }
             },
         )
     }

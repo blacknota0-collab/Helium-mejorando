@@ -636,6 +636,34 @@ fun ToolOverlayHost(
                                 if (isBgRestricted) {
                                     StatusLine("Restricción en 2.º plano", "Activa (One UI puede pausar lotes)")
                                 }
+                                val procMem = remember { com.example.data.util.RuntimeDiagnostics.readProcSelfStatus() }
+                                if (procMem != null) {
+                                    StatusLine("RSS / Swap (RAM Plus)", "${procMem.vmRssMb} MB / ${procMem.vmSwapMb} MB")
+                                    StatusLine("Hilos activos", procMem.threads.toString())
+                                }
+                                val vulkanLabel = remember(context) {
+                                    com.example.data.util.RuntimeDiagnostics.detectVulkanCapability(context)
+                                }
+                                StatusLine("Vulkan GPU", vulkanLabel)
+                                val ignoringBattery = remember(context) {
+                                    com.example.data.util.RuntimeDiagnostics.isIgnoringBatteryOptimizations(context)
+                                }
+                                val standbyBucket = remember(context) {
+                                    com.example.data.util.RuntimeDiagnostics.getAppStandbyBucketLabel(context)
+                                }
+                                StatusLine(
+                                    "Batería One UI",
+                                    buildString {
+                                        append(if (ignoringBattery) "Sin restricción" else "Optimizada")
+                                        if (standbyBucket.isNotBlank()) append(" · $standbyBucket")
+                                    },
+                                )
+                                val startupMs = remember(context) {
+                                    com.example.data.util.RuntimeDiagnostics.getLastStartupDurationMs(context)
+                                }
+                                if (startupMs != null) {
+                                    StatusLine("Último arranque", "$startupMs ms")
+                                }
                                 state.imageStudio.thermalSnapshot.thermalHeadroom?.let { hr ->
                                     StatusLine("Margen térmico (10 s)", com.example.data.image.ThermalGuard.formatHeadroom(hr))
                                 }

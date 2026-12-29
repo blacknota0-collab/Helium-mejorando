@@ -521,7 +521,7 @@ private fun ConceptMapCanvasView(
                         val ex = pe.endX * d
                         val ey = pe.endY * d
 
-                        edgePath.reset()
+                        edgePath.rewind()
                         edgePath.moveTo(sx, sy)
                         edgePath.cubicTo(c1x, c1y, c2x, c2y, ex, ey)
                         drawPath(
@@ -538,7 +538,7 @@ private fun ConceptMapCanvasView(
                         val angle = atan2((ey - c2y).toDouble(), (ex - c2x).toDouble())
                         val arrowLen = 9.dp.toPx()
                         val spread = PI / 6.5
-                        arrowPath.reset()
+                        arrowPath.rewind()
                         arrowPath.moveTo(ex, ey)
                         arrowPath.lineTo(
                             ex - (arrowLen * cos(angle - spread)).toFloat(),

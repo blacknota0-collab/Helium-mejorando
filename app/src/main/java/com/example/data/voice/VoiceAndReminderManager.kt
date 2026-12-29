@@ -2,6 +2,7 @@ package com.example.data.voice
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
 import android.os.Build
 import android.provider.AlarmClock
 import android.provider.CalendarContract
@@ -121,6 +122,12 @@ class VoiceController(context: Context) {
                 if (offlineVoice != null) {
                     tts.voice = offlineVoice
                 }
+                tts.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build(),
+                )
                 tts.setSpeechRate(currentSpeechRate)
                 tts.setOnUtteranceProgressListener(progressListener)
             }
