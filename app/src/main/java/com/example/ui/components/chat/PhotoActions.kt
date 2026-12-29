@@ -6,7 +6,6 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
@@ -107,10 +106,6 @@ private fun shareImage(context: Context, file: File) {
 }
 
 private fun saveToGallery(context: Context, file: File) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-        toast(context, "En este Android usa Compartir")
-        return
-    }
     val app = context.applicationContext
     galleryExecutor.execute {
         var target: Uri? = null
