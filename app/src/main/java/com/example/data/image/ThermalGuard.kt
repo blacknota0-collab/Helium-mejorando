@@ -6,31 +6,47 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 
 /**
  * Real device thermal monitor using Android PowerManager.currentThermalStatus +
- * live OnThermalStatusChangedListener (API 29+) and BatteryManager.EXTRA_TEMPERATURE.
+ * live OnThermalStatusChangedListener (API 29+), predictive getThermalHeadroom (API 30+),
+ * and BatteryManager.EXTRA_TEMPERATURE.
  *
  * OPTIMIZADO:
  * - IntentFilter reutilizable (evita crear uno por cada snapshot).
  * - Format de temperatura sin String.format (usa concatenación).
+ * - Caché breve para getThermalHeadroom(10) (Android limita la frecuencia de lectura).
  */
 object ThermalGuard {
 
     const val BATTERY_PAUSE_TEMP_C = 41.0f
+    const val HEADROOM_WARN = 0.75f
+    const val HEADROOM_CRITICAL = 0.98f
+    private const val HEADROOM_CACHE_MS = 10_000L
 
     private val BATTERY_FILTER = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
 
+    @Volatile
+    private var lastHeadroom: Float? = null
+
+    @Volatile
+    private var lastHeadroomAtMs: Long = 0L
+
     fun readSnapshot(context: Context, pauseTempC: Float = BATTERY_PAUSE_TEMP_C): ThermalSnapshot {
         val threshold = pauseTempC.coerceIn(38.0f, 45.0f)
+        val pm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching { context.getSystemService(PowerManager::class.java) }.getOrNull()
+        } else {
+            null
+        }
         val statusLevel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            runCatching {
-                val pm = context.getSystemService(PowerManager::class.java)
-                pm?.currentThermalStatus ?: PowerManager.THERMAL_STATUS_NONE
-            }.getOrDefault(PowerManager.THERMAL_STATUS_NONE)
+            runCatching { pm?.currentThermalStatus ?: PowerManager.THERMAL_STATUS_NONE }
+                .getOrDefault(PowerManager.THERMAL_STATUS_NONE)
         } else {
             0
         }
+        val headroom = readThermalHeadroom(pm)
 
         val sticky = runCatching { context.registerReceiver(null, BATTERY_FILTER) }.getOrNull()
         val batteryTempC = runCatching {
@@ -52,25 +68,33 @@ object ThermalGuard {
         } else {
             false
         }
+        val headroomBucket = classifyHeadroom(headroom)
         val batteryHot = batteryTempC != null && batteryTempC >= threshold
-        val shouldPause = thermalHot || batteryHot
+        val shouldPause = thermalHot || batteryHot || headroomBucket >= 2
 
         val statusName = when {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && statusLevel >= PowerManager.THERMAL_STATUS_CRITICAL -> "Crítico"
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && statusLevel >= PowerManager.THERMAL_STATUS_SEVERE -> "Alto (pausa recomendada)"
+            headroomBucket >= 2 -> "Límite térmico próximo"
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && statusLevel >= PowerManager.THERMAL_STATUS_MODERATE -> "Tibio"
+            headroomBucket == 1 -> "Térmica elevada"
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && statusLevel >= PowerManager.THERMAL_STATUS_LIGHT -> "Templado"
             else -> "Normal"
         }
-        val chargingHint = if (isCharging && (thermalHot || (batteryTempC != null && batteryTempC >= threshold - 2f))) {
+        val headroomHint = if (headroom != null && headroom >= 0.70f) {
+            " · Margen ${formatHeadroom(headroom)}"
+        } else {
+            ""
+        }
+        val chargingHint = if (isCharging && (thermalHot || headroomBucket >= 1 || (batteryTempC != null && batteryTempC >= threshold - 2f))) {
             " · Cargando"
         } else {
             ""
         }
         val label = if (batteryTempC != null) {
-            "$statusName · ${formatBatteryTemp(batteryTempC)}$chargingHint"
+            "$statusName · ${formatBatteryTemp(batteryTempC)}$headroomHint$chargingHint"
         } else {
-            "$statusName$chargingHint"
+            "$statusName$headroomHint$chargingHint"
         }
 
         return ThermalSnapshot(
@@ -80,7 +104,43 @@ object ThermalGuard {
             label = label,
             isCharging = isCharging,
             batteryLevelPct = batteryLevelPct,
+            thermalHeadroom = headroom,
         )
+    }
+
+    private fun readThermalHeadroom(pm: PowerManager?): Float? {
+        if (pm == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastHeadroomAtMs < HEADROOM_CACHE_MS && lastHeadroomAtMs > 0L) {
+            return lastHeadroom
+        }
+        val reading = runCatching { pm.getThermalHeadroom(10) }.getOrNull()
+        lastHeadroomAtMs = now
+        return if (reading != null && reading.isFinite() && reading >= 0f) {
+            lastHeadroom = reading
+            reading
+        } else {
+            lastHeadroom
+        }
+    }
+
+    /**
+     * Classifies predictive thermal headroom (0.0 = cool, 1.0 = throttling threshold):
+     * 0 = cool, 1 = warm/approaching limit, 2 = critical/near throttling.
+     */
+    fun classifyHeadroom(headroom: Float?): Int {
+        if (headroom == null || !headroom.isFinite() || headroom < 0f) return 0
+        return when {
+            headroom >= HEADROOM_CRITICAL -> 2
+            headroom >= HEADROOM_WARN -> 1
+            else -> 0
+        }
+    }
+
+    /** Formats thermal headroom ratio as a compact percentage (e.g. "82%"). */
+    fun formatHeadroom(headroom: Float): String {
+        val pct = (headroom * 100f).toInt().coerceIn(0, 200)
+        return "$pct%"
     }
 
     /** Formats battery temperature cleanly with a single decimal (e.g. "38.5°C"). */

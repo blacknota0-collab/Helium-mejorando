@@ -3,6 +3,9 @@ package com.example.ui.screens.imagestudio
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.graphics.Bitmap
+import android.graphics.RenderEffect as AndroidRenderEffect
+import android.graphics.RuntimeShader
+import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -71,6 +74,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -101,6 +105,20 @@ import java.util.Locale
 private const val PRO_VIEWER_DECODE_PX = 1024
 // Tamaño de decodificación para los thumbs del árbol de evolución (56dp → 120px).
 private const val LINEAGE_THUMB_DECODE_PX = 120
+
+private const val SHARPEN_AGSL_SHADER = """
+    uniform shader image;
+    uniform float amount;
+    half4 main(float2 coord) {
+        half4 c = image.eval(coord);
+        half4 n = image.eval(coord + float2(0.0, -1.0));
+        half4 s = image.eval(coord + float2(0.0,  1.0));
+        half4 e = image.eval(coord + float2( 1.0, 0.0));
+        half4 w = image.eval(coord + float2(-1.0, 0.0));
+        half3 sharp = c.rgb * (1.0 + 4.0 * amount) - (n.rgb + s.rgb + e.rgb + w.rgb) * amount;
+        return half4(clamp(sharp, half3(0.0), half3(1.0)), c.a);
+    }
+"""
 
 /**
  * Upgraded zoomable viewer with:
@@ -507,13 +525,28 @@ fun QuickImageEditorDialog(
     var rotation by remember { mutableIntStateOf(0) }
     var format by remember { mutableStateOf(ExportImageFormat.WEBP) }
 
-    // Sharpness requires a CPU kernel, so only run applyQuickAdjustments live when sharpness > 0.02f.
-    // Brightness, contrast, saturation, and rotation run purely on GPU via ColorFilter + graphicsLayer!
-    val sharpPreview = remember(baseBitmap, sharpness) {
-        if (baseBitmap != null && sharpness > 0.02f) {
+    // On Android 13+ (API 33+), sharpness runs purely on GPU via AGSL RuntimeShader
+    // with zero CPU bitmap allocations. Older APIs fall back to applyQuickAdjustments.
+    val supportsAgslSharpen = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    val agslShader = remember(supportsAgslSharpen) {
+        if (supportsAgslSharpen) runCatching { RuntimeShader(SHARPEN_AGSL_SHADER) }.getOrNull() else null
+    }
+    val useGpuSharpen = agslShader != null
+    val sharpPreview = remember(baseBitmap, sharpness, useGpuSharpen) {
+        if (!useGpuSharpen && baseBitmap != null && sharpness > 0.02f) {
             ImageEditCodec.applyQuickAdjustments(baseBitmap, sharpness = sharpness)
         } else {
             baseBitmap
+        }
+    }
+    val gpuSharpenEffect = remember(agslShader, sharpness) {
+        if (agslShader != null && sharpness > 0.02f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching {
+                agslShader.setFloatUniform("amount", (sharpness * 0.45f).coerceIn(0f, 0.45f))
+                AndroidRenderEffect.createRuntimeShaderEffect(agslShader, "image").asComposeRenderEffect()
+            }.getOrNull()
+        } else {
+            null
         }
     }
     val liveColorFilter = remember(brightness, contrast, saturation) {
@@ -583,7 +616,10 @@ fun QuickImageEditorDialog(
                             .fillMaxWidth()
                             .aspectRatio(1f)
                             .clip(RoundedCornerShape(12.dp))
-                            .graphicsLayer { rotationZ = rotation.toFloat() },
+                            .graphicsLayer {
+                                rotationZ = rotation.toFloat()
+                                renderEffect = gpuSharpenEffect
+                            },
                     )
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {

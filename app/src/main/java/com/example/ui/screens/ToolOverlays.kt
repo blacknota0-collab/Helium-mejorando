@@ -617,10 +617,22 @@ fun ToolOverlayHost(
                                 )
                                 StatusLine("RAM libre", "${info.availableMb} / ${info.totalMb} MB")
                                 StatusLine("Heap nativo C++", "${info.nativeHeapUsedMb} MB")
+                                if (info.javaHeapLimitMb > 0L) {
+                                    StatusLine("Heap JVM", "${info.javaHeapUsedMb} / ${info.javaHeapLimitMb} MB")
+                                }
+                                if (info.processStateLabel.isNotBlank()) {
+                                    StatusLine("Estado proceso", info.processStateLabel)
+                                }
+                                if (info.lastCpuTimeMs > 0L) {
+                                    StatusLine("CPU último turno", "${info.lastCpuTimeMs} ms")
+                                }
                                 if (info.socLabel.isNotBlank()) {
                                     StatusLine("Procesador (SoC)", info.socLabel)
                                 }
                                 StatusLine("Proceso worker", ":ai_worker (aislado)")
+                                state.imageStudio.thermalSnapshot.thermalHeadroom?.let { hr ->
+                                    StatusLine("Margen térmico (10 s)", com.example.data.image.ThermalGuard.formatHeadroom(hr))
+                                }
                                 if (info.appUsedMb > 0L) {
                                     StatusLine("Usada por la app (PSS)", "${info.appUsedMb} MB")
                                 }

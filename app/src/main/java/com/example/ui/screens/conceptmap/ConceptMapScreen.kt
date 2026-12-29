@@ -91,6 +91,8 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -376,6 +378,7 @@ private fun ConceptMapCanvasView(
     }
     val nodeByIdMap = remember(map) { map.nodes.associateBy { it.id } }
     var selectedNodeId by remember(map) { mutableStateOf<String?>(null) }
+    var hoveredNodeId by remember(map) { mutableStateOf<String?>(null) }
 
     var scale by remember(map) { mutableFloatStateOf(1f) }
     var offsetX by remember(map) { mutableFloatStateOf(0f) }
@@ -600,12 +603,14 @@ private fun ConceptMapCanvasView(
                     }
                     val isRoot = pn.node.level == 0
                     val isSelected = selectedNodeId == pn.node.id
-                    val isEmphasized = selectedNodeId == null || pn.node.id in relatedNodeIds
+                    val isHovered = hoveredNodeId == pn.node.id
+                    val isEmphasized = selectedNodeId == null || pn.node.id in relatedNodeIds || isHovered
                     val branchColor = if (isRoot) extra.accent else Color(ConceptMapPalette.branchColorInt(pn.node.group, extra.isDark))
                     val cardBg = when {
-                        isRoot && extra.isDark -> extra.accent.copy(alpha = 0.20f)
-                        isRoot -> extra.accent.copy(alpha = 0.14f)
+                        isRoot && extra.isDark -> extra.accent.copy(alpha = if (isHovered) 0.28f else 0.20f)
+                        isRoot -> extra.accent.copy(alpha = if (isHovered) 0.22f else 0.14f)
                         isSelected -> branchColor.copy(alpha = if (extra.isDark) 0.24f else 0.16f)
+                        isHovered -> branchColor.copy(alpha = if (extra.isDark) 0.16f else 0.10f)
                         else -> MaterialTheme.colorScheme.surface
                     }
                     val shape = RoundedCornerShape(if (isRoot) 18.dp else 14.dp)
@@ -613,21 +618,42 @@ private fun ConceptMapCanvasView(
                     Surface(
                         shape = shape,
                         color = cardBg,
-                        tonalElevation = if (isRoot || isSelected) 5.dp else 2.dp,
-                        shadowElevation = if (isRoot || isSelected) 6.dp else 1.dp,
+                        tonalElevation = if (isRoot || isSelected || isHovered) 6.dp else 2.dp,
+                        shadowElevation = if (isRoot || isSelected || isHovered) 8.dp else 1.dp,
                         modifier = Modifier
                             .offset(x = pn.left.dp, y = pn.top.dp)
                             .width(pn.width.dp)
                             .height(pn.height.dp)
                             .graphicsLayer { alpha = if (isEmphasized) 1f else 0.28f }
+                            .pointerInput(pn.node.id) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val isHoverInput = event.changes.any {
+                                            it.type == PointerType.Stylus || it.type == PointerType.Mouse
+                                        }
+                                        if (!isHoverInput) continue
+                                        when (event.type) {
+                                            PointerEventType.Enter, PointerEventType.Move -> {
+                                                if (hoveredNodeId != pn.node.id) hoveredNodeId = pn.node.id
+                                            }
+                                            PointerEventType.Exit -> {
+                                                if (hoveredNodeId == pn.node.id) hoveredNodeId = null
+                                            }
+                                            else -> Unit
+                                        }
+                                    }
+                                }
+                            }
                             .border(
                                 width = when {
                                     isSelected -> 2.6.dp
+                                    isHovered -> 2.3.dp
                                     isRoot -> 2.2.dp
                                     pn.node.level == 1 -> 1.7.dp
                                     else -> 1.1.dp
                                 },
-                                color = if (isSelected) branchColor else branchColor.copy(alpha = if (isRoot) 0.95f else 0.65f),
+                                color = if (isSelected || isHovered) branchColor else branchColor.copy(alpha = if (isRoot) 0.95f else 0.65f),
                                 shape = shape,
                             )
                             .clip(shape)

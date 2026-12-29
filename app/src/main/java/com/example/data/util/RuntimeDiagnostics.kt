@@ -89,6 +89,35 @@ object RuntimeDiagnostics {
         else -> "Salida del sistema ($reason)" to false
     }
 
+    /** Maps a RunningAppProcessInfo importance code into a concise Spanish label. */
+    fun classifyImportance(importance: Int): String = when (importance) {
+        ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND -> "Primer plano"
+        ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE -> "Servicio activo"
+        ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE -> "Visible"
+        ActivityManager.RunningAppProcessInfo.IMPORTANCE_PERCEPTIBLE -> "Perceptible"
+        ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE -> "Servicio"
+        ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED -> "En caché"
+        else -> "Segundo plano ($importance)"
+    }
+
+    /** Reads the current process importance using ActivityManager.getMyMemoryState. */
+    fun getMyMemoryImportanceLabel(): String = runCatching {
+        val info = ActivityManager.RunningAppProcessInfo()
+        ActivityManager.getMyMemoryState(info)
+        classifyImportance(info.importance)
+    }.getOrDefault("Desconocido")
+
+    /** Returns (usedMb, limitMb) for the JVM heap using Runtime + ActivityManager memoryClass. */
+    fun getJavaHeapUsedAndLimitMb(context: Context): Pair<Long, Long> {
+        val rt = Runtime.getRuntime()
+        val usedMb = ((rt.totalMemory() - rt.freeMemory()) / 1_048_576L).coerceAtLeast(0L)
+        val limitMb = runCatching {
+            val am = context.getSystemService(ActivityManager::class.java)
+            (am?.largeMemoryClass ?: am?.memoryClass ?: (rt.maxMemory() / 1_048_576L).toInt()).toLong()
+        }.getOrDefault(rt.maxMemory() / 1_048_576L)
+        return usedMb to limitMb.coerceAtLeast(usedMb)
+    }
+
     private fun formatExitInfo(info: ApplicationExitInfo): ExitSummary {
         val (label, isLowMem) = classifyExitReason(info.reason)
         return ExitSummary(

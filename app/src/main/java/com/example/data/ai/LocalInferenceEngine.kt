@@ -9,8 +9,10 @@ import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.os.Build
 import android.os.Debug
+import android.os.Process
 import android.os.SystemClock
 import com.example.data.image.ThermalGuard
+import com.example.data.util.RuntimeDiagnostics
 import com.example.data.model.Agent
 import com.example.data.model.ChatMessage
 import com.example.data.model.ModelMode
@@ -46,6 +48,10 @@ data class DeviceMemoryInfo(
     val activeContextTokens: Int,
     val nativeHeapUsedMb: Long = 0L,
     val socLabel: String = "",
+    val javaHeapUsedMb: Long = 0L,
+    val javaHeapLimitMb: Long = 0L,
+    val processStateLabel: String = "",
+    val lastCpuTimeMs: Long = 0L,
 ) {
     val isModelPresent: Boolean get() = isFastModelPresent || isProModelPresent
     val isLoadedInRam: Boolean get() = loadedSlot != null
@@ -576,6 +582,7 @@ class LocalInferenceEngine(
         streamingHandle = conv
         val sb = StringBuilder(512)
         val started = SystemClock.elapsedRealtime()
+        val cpuStartedMs = Process.getElapsedCpuTime()
         var firstTokenMs = 0L
         var lastEmitMs = 0L
         return try {
@@ -606,6 +613,7 @@ class LocalInferenceEngine(
             val finalOutput = sb.toString().trim()
             onChunk(finalOutput)
             val duration = SystemClock.elapsedRealtime() - started
+            lastCpuTimeMs = (Process.getElapsedCpuTime() - cpuStartedMs).coerceAtLeast(0L)
             val approxTokens = (finalOutput.length / 4f).coerceAtLeast(0f)
             lastTokensPerSec = if (duration > 150L) approxTokens / (duration / 1000f) else 0f
             finalOutput to duration
@@ -620,6 +628,10 @@ class LocalInferenceEngine(
 
     @Volatile
     var lastTokensPerSec: Float = 0f
+        private set
+
+    @Volatile
+    var lastCpuTimeMs: Long = 0L
         private set
 
     fun cancelActive() {
@@ -681,6 +693,8 @@ class LocalInferenceEngine(
         val memInfo = ActivityManager.MemoryInfo()
         am?.getMemoryInfo(memInfo)
         val nativeHeapMb = Debug.getNativeHeapAllocatedSize() / 1_048_576L
+        val (javaUsedMb, javaLimitMb) = RuntimeDiagnostics.getJavaHeapUsedAndLimitMb(context)
+        val processState = RuntimeDiagnostics.getMyMemoryImportanceLabel()
         val socLabel = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
             listOf(android.os.Build.SOC_MANUFACTURER, android.os.Build.SOC_MODEL)
                 .filter { it.isNotBlank() && !it.equals("unknown", ignoreCase = true) }
@@ -701,6 +715,10 @@ class LocalInferenceEngine(
             activeContextTokens = activeContextTokens,
             nativeHeapUsedMb = nativeHeapMb,
             socLabel = socLabel,
+            javaHeapUsedMb = javaUsedMb,
+            javaHeapLimitMb = javaLimitMb,
+            processStateLabel = processState,
+            lastCpuTimeMs = lastCpuTimeMs,
         )
         lastMemInfo = info
         lastMemInfoAt = now

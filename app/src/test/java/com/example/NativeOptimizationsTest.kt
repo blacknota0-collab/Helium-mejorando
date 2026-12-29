@@ -84,4 +84,44 @@ class NativeOptimizationsTest {
         assertFalse(com.example.TrabajoService.ACTION_STOP == com.example.TrabajoService.ACTION_STOP_BROADCAST)
         assertTrue(com.example.TrabajoService.MSG_GET_WORKER_STATS != com.example.TrabajoService.MSG_STOP_WORKER)
     }
+
+    @Test
+    fun thermalHeadroomClassificationAndFormatHandleEdgeCases() {
+        assertEquals(0, com.example.data.image.ThermalGuard.classifyHeadroom(null))
+        assertEquals(0, com.example.data.image.ThermalGuard.classifyHeadroom(Float.NaN))
+        assertEquals(0, com.example.data.image.ThermalGuard.classifyHeadroom(-0.5f))
+        assertEquals(0, com.example.data.image.ThermalGuard.classifyHeadroom(0.45f))
+        assertEquals(1, com.example.data.image.ThermalGuard.classifyHeadroom(0.82f))
+        assertEquals(2, com.example.data.image.ThermalGuard.classifyHeadroom(1.01f))
+        assertEquals("82%", com.example.data.image.ThermalGuard.formatHeadroom(0.82f))
+        assertEquals("200%", com.example.data.image.ThermalGuard.formatHeadroom(2.5f))
+    }
+
+    @Test
+    fun runtimeDiagnosticsClassifiesProcessImportanceAndDefaults() {
+        assertEquals(
+            "Primer plano",
+            RuntimeDiagnostics.classifyImportance(android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND),
+        )
+        assertEquals(
+            "En caché",
+            RuntimeDiagnostics.classifyImportance(android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED),
+        )
+        val info = com.example.data.ai.DeviceMemoryInfo(
+            availableMb = 4096L,
+            totalMb = 12288L,
+            appUsedMb = 0L,
+            fastModelSizeMb = 0L,
+            proModelSizeMb = 0L,
+            isFastModelPresent = false,
+            isProModelPresent = false,
+            loadedSlot = null,
+            backendLabel = "Sin cargar",
+            activeContextTokens = 2048,
+        )
+        assertEquals(0L, info.javaHeapUsedMb)
+        assertEquals(0L, info.javaHeapLimitMb)
+        assertEquals("", info.processStateLabel)
+        assertEquals(0L, info.lastCpuTimeMs)
+    }
 }
