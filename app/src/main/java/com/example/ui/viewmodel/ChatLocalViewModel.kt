@@ -97,6 +97,16 @@ class ChatLocalViewModel(app: Application) : AndroidViewModel(app) {
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
     private val _streamingText = MutableStateFlow("")
     val streamingText: StateFlow<String> = _streamingText.asStateFlow()
+    @Volatile
+    private var lastStreamEmitAtMs: Long = 0L
+
+    private fun emitStreamingChunk(chunk: String, force: Boolean = false) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (force || _streamingText.value.length <= 1 || now - lastStreamEmitAtMs >= 60L) {
+            lastStreamEmitAtMs = now
+            _streamingText.value = chunk
+        }
+    }
 
     private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 16)
     val events = _events.asSharedFlow()
@@ -1086,7 +1096,7 @@ class ChatLocalViewModel(app: Application) : AndroidViewModel(app) {
                 topKOverride = topKOverride,
                 topPOverride = topPOverride,
                 systemInstructionOverride = systemInstructionOverride,
-                onChunk = { chunk -> _streamingText.value = chunk },
+                onChunk = { chunk -> emitStreamingChunk(chunk) },
                 onStatus = { status ->
                     _uiState.update {
                         it.copy(
@@ -1097,6 +1107,7 @@ class ChatLocalViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 },
             )
+            emitStreamingChunk(reply, force = true)
             Triple(reply, dur, preferredSlot)
         } catch (err: Throwable) {
             val errMsg = err.message.orEmpty()
@@ -1121,7 +1132,7 @@ class ChatLocalViewModel(app: Application) : AndroidViewModel(app) {
                     topKOverride = topKOverride,
                     topPOverride = topPOverride,
                     systemInstructionOverride = systemInstructionOverride,
-                    onChunk = { chunk -> _streamingText.value = chunk },
+                    onChunk = { chunk -> emitStreamingChunk(chunk) },
                     onStatus = { status ->
                         _uiState.update {
                             it.copy(
@@ -1132,6 +1143,7 @@ class ChatLocalViewModel(app: Application) : AndroidViewModel(app) {
                         }
                     },
                 )
+                emitStreamingChunk(reply, force = true)
                 Triple(reply, dur, ModelSlot.FAST)
             } else {
                 throw err

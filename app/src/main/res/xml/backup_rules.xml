@@ -1,13 +1,11 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample backup rules file; uncomment and customize as necessary.
-   See https://developer.android.com/guide/topics/data/autobackup
-   for details.
-   Note: This file is ignored for devices older than API 31
-   See https://developer.android.com/about/versions/12/backup-restore
--->
+<?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <!--
-   <include domain="sharedpref" path="."/>
-   <exclude domain="sharedpref" path="device.xml"/>
--->
+    <!-- Exclude multi-GB local AI models, QNN runtimes, generated images, and caches -->
+    <exclude domain="file" path="modelo.litertlm" />
+    <exclude domain="file" path="modelo_rapido.litertlm" />
+    <exclude domain="file" path="modelo_potente.litertlm" />
+    <exclude domain="file" path="qnnlibs/" />
+    <exclude domain="file" path="generated_images/" />
+    <exclude domain="file" path="sd_models/" />
+    <exclude domain="root" path="cache/" />
 </full-backup-content>

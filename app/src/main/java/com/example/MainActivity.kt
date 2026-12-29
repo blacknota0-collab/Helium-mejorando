@@ -139,11 +139,18 @@ class MainActivity : ComponentActivity() {
     private var pendingModelSlot: ModelSlot = ModelSlot.FAST
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        com.example.data.util.RuntimeDiagnostics.enableDebugStrictMode()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         configureLowRamImageLoader()
-        com.example.data.util.CacheCleaner.sweep(cacheDir)
+        com.example.data.util.CacheCleaner.sweepWithQuota(this, cacheDir)
         registerDynamicShortcuts()
+
+        com.example.data.util.RuntimeDiagnostics.consumeRecentLowMemoryExit(this)?.let {
+            viewModel.emitToast(
+                "La sesión anterior se cerró por poca RAM. Usa el modelo rápido (E2B) si se repite.",
+            )
+        }
 
         if (savedInstanceState == null) {
             handleIncomingIntent(intent)
@@ -457,21 +464,32 @@ class MainActivity : ComponentActivity() {
         viewModel.scheduleIdleRelease()
     }
 
+@Suppress("DEPRECATION")
 override fun onTrimMemory(level: Int) {
     super.onTrimMemory(level)
     when {
         level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE -> {
             runCatching { Coil.imageLoader(this).memoryCache?.clear() }
+            com.example.data.util.CacheCleaner.sweep(cacheDir)
             viewModel.onMemoryPressure(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
         }
         level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE -> {
-            runCatching { Coil.imageLoader(this).memoryCache?.trimMemory(level) }
+            runCatching { Coil.imageLoader(this).memoryCache?.clear() }
+            com.example.data.util.CacheCleaner.sweep(cacheDir)
             viewModel.onMemoryPressure(level)
+        }
+        level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> {
+            runCatching { Coil.imageLoader(this).memoryCache?.clear() }
+            com.example.data.util.CacheCleaner.sweep(cacheDir)
+            viewModel.onMemoryPressure(level)
+        }
+        level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
+            // Trim UI bitmaps & stale temp caches right away, keeping active LLM warm until idle TTL.
+            runCatching { Coil.imageLoader(this).memoryCache?.trimMemory(level) }
+            com.example.data.util.CacheCleaner.sweep(cacheDir)
         }
         level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> {
             runCatching { Coil.imageLoader(this).memoryCache?.trimMemory(level) }
-            // No notificamos al VM todavía: queremos que el chat siga vivo con E2B,
-            // no que descargue el modelo por un pico momentáneo de RAM.
         }
     }
 }

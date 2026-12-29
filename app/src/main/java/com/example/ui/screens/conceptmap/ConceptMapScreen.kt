@@ -467,14 +467,28 @@ private fun ConceptMapCanvasView(
                         scaleY = scale
                     },
             ) {
-                // 1) All edges & arrowheads in a single native Canvas pass
+                // 1) All visible edges & arrowheads in a single native Canvas pass (viewport culling)
                 val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f) }
                 val edgePath = remember { Path() }
                 val arrowPath = remember { Path() }
+                val d = density.density
+                val safeScale = scale.coerceAtLeast(0.01f)
+                val cullMarginDp = 180f
+                val visLeftDp = (-offsetX / safeScale) / d - cullMarginDp
+                val visTopDp = (-offsetY / safeScale) / d - cullMarginDp
+                val visRightDp = ((viewWpx - offsetX) / safeScale) / d + cullMarginDp
+                val visBottomDp = ((viewHpx - offsetY) / safeScale) / d + cullMarginDp
 
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                    val d = density.density
                     for (pe in layout.edges) {
+                        val minX = minOf(pe.startX, pe.cp1X, pe.cp2X, pe.endX)
+                        val maxX = maxOf(pe.startX, pe.cp1X, pe.cp2X, pe.endX)
+                        val minY = minOf(pe.startY, pe.cp1Y, pe.cp2Y, pe.endY)
+                        val maxY = maxOf(pe.startY, pe.cp1Y, pe.cp2Y, pe.endY)
+                        if (maxX < visLeftDp || minX > visRightDp || maxY < visTopDp || minY > visBottomDp) {
+                            continue
+                        }
+
                         val isConnected = selectedNodeId == null ||
                             pe.edge.fromId == selectedNodeId ||
                             pe.edge.toId == selectedNodeId
@@ -528,10 +542,13 @@ private fun ConceptMapCanvasView(
                     }
                 }
 
-                // 2) Edge linking-word pills
+                // 2) Edge linking-word pills (viewport culled)
                 for (pe in layout.edges) {
                     val label = pe.edge.label
                     if (label.isBlank()) continue
+                    if (pe.labelX < visLeftDp || pe.labelX > visRightDp || pe.labelY < visTopDp || pe.labelY > visBottomDp) {
+                        continue
+                    }
                     val isConnected = selectedNodeId == null ||
                         pe.edge.fromId == selectedNodeId ||
                         pe.edge.toId == selectedNodeId
@@ -574,8 +591,13 @@ private fun ConceptMapCanvasView(
                     }
                 }
 
-                // 3) Interactive Concept Nodes
+                // 3) Interactive Concept Nodes (viewport culled)
                 for (pn in layout.nodes) {
+                    val rightDp = pn.left + pn.width
+                    val bottomDp = pn.top + pn.height
+                    if (rightDp < visLeftDp || pn.left > visRightDp || bottomDp < visTopDp || pn.top > visBottomDp) {
+                        continue
+                    }
                     val isRoot = pn.node.level == 0
                     val isSelected = selectedNodeId == pn.node.id
                     val isEmphasized = selectedNodeId == null || pn.node.id in relatedNodeIds

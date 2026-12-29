@@ -22,6 +22,10 @@ android {
     ndk { abiFilters += "arm64-v8a" }
   }
 
+  androidResources {
+    localeFilters += listOf("es", "en")
+  }
+
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
   // and updating Android apps in AI Studio.
   signingConfigs {

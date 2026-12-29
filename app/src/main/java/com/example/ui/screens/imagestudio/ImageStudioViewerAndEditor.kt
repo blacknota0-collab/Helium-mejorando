@@ -69,6 +69,8 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -505,21 +507,44 @@ fun QuickImageEditorDialog(
     var rotation by remember { mutableIntStateOf(0) }
     var format by remember { mutableStateOf(ExportImageFormat.WEBP) }
 
-    val preview = remember(baseBitmap, brightness, contrast, saturation, sharpness, rotation) {
-        baseBitmap?.let {
-            ImageEditCodec.applyQuickAdjustments(it, brightness, contrast, saturation, sharpness, rotation)
+    // Sharpness requires a CPU kernel, so only run applyQuickAdjustments live when sharpness > 0.02f.
+    // Brightness, contrast, saturation, and rotation run purely on GPU via ColorFilter + graphicsLayer!
+    val sharpPreview = remember(baseBitmap, sharpness) {
+        if (baseBitmap != null && sharpness > 0.02f) {
+            ImageEditCodec.applyQuickAdjustments(baseBitmap, sharpness = sharpness)
+        } else {
+            baseBitmap
         }
     }
-    var exported by remember { mutableStateOf(false) }
+    val liveColorFilter = remember(brightness, contrast, saturation) {
+        if (brightness == 0f && contrast == 1f && saturation == 1f) {
+            null
+        } else {
+            val satMatrix = ColorMatrix().apply { setToSaturation(saturation.coerceIn(0f, 2f)) }
+            val c = contrast.coerceIn(0.5f, 1.8f)
+            val t = (-0.5f * c + 0.5f) * 255f + brightness.coerceIn(-100f, 100f)
+            val bcMatrix = ColorMatrix(
+                floatArrayOf(
+                    c, 0f, 0f, 0f, t,
+                    0f, c, 0f, 0f, t,
+                    0f, 0f, c, 0f, t,
+                    0f, 0f, 0f, 1f, 0f,
+                ),
+            )
+            bcMatrix.timesAssign(satMatrix)
+            ColorFilter.colorMatrix(bcMatrix)
+        }
+    }
+    var exportedBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
-    // Recycle superseded preview bitmaps safely (never recycle baseBitmap while still active)
+    // Recycle superseded CPU sharpness preview bitmaps safely
     val bitmapHistory = remember(baseBitmap) { ArrayDeque<Bitmap>() }
-    DisposableEffect(preview) {
-        if (preview != null && preview !== baseBitmap && !preview.isRecycled) {
-            bitmapHistory.addLast(preview)
+    DisposableEffect(sharpPreview) {
+        if (sharpPreview != null && sharpPreview !== baseBitmap && !sharpPreview.isRecycled) {
+            bitmapHistory.addLast(sharpPreview)
             while (bitmapHistory.size > 2) {
                 val old = bitmapHistory.removeFirst()
-                if (old !== baseBitmap && old !== preview && !old.isRecycled) {
+                if (old !== baseBitmap && old !== sharpPreview && !old.isRecycled) {
                     old.recycle()
                 }
             }
@@ -529,14 +554,12 @@ fun QuickImageEditorDialog(
     DisposableEffect(baseBitmap) {
         onDispose {
             bitmapHistory.forEach { bmp ->
-                val keepForExport = exported && bmp === preview
-                if (!keepForExport && bmp !== baseBitmap && !bmp.isRecycled) {
+                if (bmp !== exportedBitmap && bmp !== baseBitmap && !bmp.isRecycled) {
                     bmp.recycle()
                 }
             }
             bitmapHistory.clear()
-            val keepBaseForExport = exported && baseBitmap === preview
-            if (!keepBaseForExport && baseBitmap != null && !baseBitmap.isRecycled) {
+            if (baseBitmap !== exportedBitmap && baseBitmap != null && !baseBitmap.isRecycled) {
                 baseBitmap.recycle()
             }
         }
@@ -550,12 +573,17 @@ fun QuickImageEditorDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (preview != null) {
+                if (sharpPreview != null) {
                     Image(
-                        bitmap = preview.asImageBitmap(),
+                        bitmap = sharpPreview.asImageBitmap(),
                         contentDescription = "Vista previa editada",
                         contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)),
+                        colorFilter = liveColorFilter,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .graphicsLayer { rotationZ = rotation.toFloat() },
                     )
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -591,12 +619,19 @@ fun QuickImageEditorDialog(
         },
         confirmButton = {
             Button(
-                enabled = preview != null,
+                enabled = baseBitmap != null,
                 onClick = {
-                    if (preview != null) {
-                        exported = true
-                        onExport(preview, format, 88)
-                    }
+                    val source = baseBitmap ?: return@Button
+                    val finalBitmap = ImageEditCodec.applyQuickAdjustments(
+                        source = source,
+                        brightness = brightness,
+                        contrast = contrast,
+                        saturation = saturation,
+                        sharpness = sharpness,
+                        rotationDeg = rotation,
+                    )
+                    exportedBitmap = finalBitmap
+                    onExport(finalBitmap, format, 88)
                     onDismiss()
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = extra.accent, contentColor = Color.White),

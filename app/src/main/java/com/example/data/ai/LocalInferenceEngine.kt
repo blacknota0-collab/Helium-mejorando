@@ -208,8 +208,10 @@ class LocalInferenceEngine(
     val currentLoadedSlot: ModelSlot? get() = loadedSlot
 
     private fun safeContextBudget(requested: Int, availableMb: Long, slot: ModelSlot): Int {
-        // Dynamically trim KV-cache size on tight RAM and elevated thermal state to avoid OOM/throttling.
+        // Dynamically trim KV-cache size on tight RAM, low-RAM devices, and elevated thermal state.
+        val isLowRam = com.example.data.util.RuntimeDiagnostics.isLowRamDevice(context)
         val ramBudget = when {
+            isLowRam -> minOf(requested, 4096)
             availableMb < 1400 -> minOf(requested, 4096)
             availableMb < 2200 -> minOf(requested, 8192)
             slot == ModelSlot.FAST -> requested.coerceIn(2048, 8192)
