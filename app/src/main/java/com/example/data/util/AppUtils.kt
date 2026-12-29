@@ -11,6 +11,7 @@ import android.text.format.DateUtils
 import android.util.AtomicFile
 import android.webkit.MimeTypeMap
 import android.widget.Toast
+import androidx.core.text.htmlEncode
 import java.io.File
 import java.io.FileOutputStream
 
@@ -122,7 +123,7 @@ object AppUtils {
     }
 
     /** Escapes HTML special characters using native `TextUtils.htmlEncode`. */
-    fun escapeHtml(text: String): String = android.text.TextUtils.htmlEncode(text)
+    fun escapeHtml(text: String): String = text.htmlEncode()
 
     /** Formats large numbers compactly (e.g. "1.2 K") using ICU `CompactDecimalFormat`. */
     fun formatCompactNumber(value: Number): String = runCatching {
@@ -135,11 +136,7 @@ object AppUtils {
     fun formatLocalizedList(items: List<String>): String {
         if (items.isEmpty()) return ""
         if (items.size == 1) return items[0]
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            runCatching { android.icu.text.ListFormatter.getInstance().format(items) }
-                .getOrElse { items.joinToString(", ") }
-        } else {
-            items.joinToString(", ")
-        }
+        return runCatching { android.icu.text.ListFormatter.getInstance().format(items) }
+            .getOrElse { items.joinToString(", ") }
     }
 }
