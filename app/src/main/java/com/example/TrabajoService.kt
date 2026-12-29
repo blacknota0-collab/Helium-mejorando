@@ -6,7 +6,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.os.Debug
 import android.os.Handler
@@ -92,11 +91,9 @@ class TrabajoService : Service() {
         }
 
         val manager = getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "En curso", NotificationManager.IMPORTANCE_LOW),
-            )
-        }
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "En curso", NotificationManager.IMPORTANCE_LOW),
+        )
 
         val title = intent?.getStringExtra(EXTRA_TITLE) ?: "Chat Local"
         val body = intent?.getStringExtra(EXTRA_TEXT) ?: "Generando respuesta local…"
@@ -116,12 +113,7 @@ class TrabajoService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(this, CHANNEL_ID)
-        } else {
-            @Suppress("DEPRECATION")
-            Notification.Builder(this)
-        }
+        val builder = Notification.Builder(this, CHANNEL_ID)
 
         builder.setSmallIcon(R.drawable.ic_chatlocal_fg)
             .setContentTitle(title)
