@@ -9,11 +9,11 @@ import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
-import android.os.Build
 import android.os.FileUtils
 import android.provider.DocumentsContract
 import android.text.StaticLayout
 import android.text.TextPaint
+import androidx.core.net.toUri
 import com.example.data.model.AppSettings
 import com.example.data.repository.LocalStoreRepository
 import com.example.data.util.AppUtils
@@ -96,33 +96,25 @@ class BackupManager(
     }
 
     /**
-     * Copia un archivo usando `FileUtils.copy` (kernel-level, sin pasar por heap)
-     * en Android 10+ y el buffer reutilizable en API 24–28.
+     * Copia un archivo usando `FileUtils.copy` (kernel-level, sin pasar por heap, API 29+).
      */
-    private fun copyFileBuffered(src: File, dst: File, buffer: ByteArray) {
+    private fun copyFileBuffered(src: File, dst: File) {
         dst.parentFile?.mkdirs()
         src.inputStream().use { input ->
             dst.outputStream().use { output ->
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    FileUtils.copy(input, output)
-                } else {
-                    var read: Int
-                    while (input.read(buffer).also { read = it } > 0) {
-                        output.write(buffer, 0, read)
-                    }
-                }
+                FileUtils.copy(input, output)
             }
         }
     }
 
-    private fun copyRecursiveBuffered(src: File, dst: File, buffer: ByteArray) {
+    private fun copyRecursiveBuffered(src: File, dst: File) {
         if (src.isDirectory) {
             dst.mkdirs()
             src.listFiles()?.forEach { child ->
-                copyRecursiveBuffered(child, File(dst, child.name), buffer)
+                copyRecursiveBuffered(child, File(dst, child.name))
             }
         } else if (src.isFile) {
-            copyFileBuffered(src, dst, buffer)
+            copyFileBuffered(src, dst)
         }
     }
 
@@ -156,7 +148,7 @@ class BackupManager(
 
         val timestamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
         val logEntry = try {
-            val treeUri = Uri.parse(folderUriStr)
+            val treeUri = folderUriStr.toUri()
             val rootDoc = DocumentsContract.buildDocumentUriUsingTree(
                 treeUri,
                 DocumentsContract.getTreeDocumentId(treeUri),
@@ -259,7 +251,7 @@ class BackupManager(
             names.forEach { name ->
                 val existing = File(repo.filesDir, name)
                 if (existing.exists()) {
-                    copyRecursiveBuffered(existing, File(rollbackDir, name), buffer)
+                    copyRecursiveBuffered(existing, File(rollbackDir, name))
                 }
             }
 
@@ -267,7 +259,7 @@ class BackupManager(
                 names.forEach { name -> File(repo.filesDir, name).deleteRecursively() }
                 names.forEach { name ->
                     val src = File(tmpDir, name)
-                    if (src.exists()) copyRecursiveBuffered(src, File(repo.filesDir, name), buffer)
+                    if (src.exists()) copyRecursiveBuffered(src, File(repo.filesDir, name))
                 }
                 repo.backupFolders.forEach { File(repo.filesDir, it).mkdirs() }
             } catch (copyErr: Exception) {
@@ -275,7 +267,7 @@ class BackupManager(
                     val target = File(repo.filesDir, name)
                     val backup = File(rollbackDir, name)
                     target.deleteRecursively()
-                    if (backup.exists()) copyRecursiveBuffered(backup, target, buffer)
+                    if (backup.exists()) copyRecursiveBuffered(backup, target)
                 }
                 throw copyErr
             }
