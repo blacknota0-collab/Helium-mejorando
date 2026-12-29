@@ -33,6 +33,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: false
+          # Mantener alineado con distributionUrl en gradle/wrapper/gradle-wrapper.properties
           gradle-version: '9.3.1'
 
       - name: Ensure debug keystore exists (persistent via secret)
@@ -40,10 +41,12 @@ jobs:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
-            echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore
+            chmod 600 debug.keystore
             echo "Restored persistent debug.keystore from secret."
           elif [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
+            tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
+            chmod 600 debug.keystore
             echo "Restored persistent debug.keystore from repository debug.keystore.base64."
           elif [ ! -f debug.keystore ]; then
             echo "::warning::DEBUG_KEYSTORE_BASE64 secret not set! Generating an ephemeral keystore — APKs from this run will NOT update previously installed versions."
@@ -56,6 +59,7 @@ jobs:
               -keysize 2048 \
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
+            chmod 600 debug.keystore
           fi
 
       - name: Bundle Local Dream v2.8.1 QNN + MNN runtime (unfiltered, CC BY-NC 4.0)
@@ -63,7 +67,7 @@ jobs:
           set -euo pipefail
           LD_URL="https://github.com/xororz/local-dream/releases/download/v2.8.1/LocalDream_armv8a_2.8.1.apk"
           echo "Downloading LocalDream_armv8a_2.8.1.apk..."
-          curl -fSL -o /tmp/localdream.apk "$LD_URL"
+          curl --retry 3 --retry-delay 3 -fSL -o /tmp/localdream.apk "$LD_URL"
           mkdir -p app/src/main/jniLibs/arm64-v8a app/src/main/assets/qnnlibs
           # Extract ONLY libstable_diffusion_core.so to avoid duplicating AndroidX .so libs
           unzip -o -j /tmp/localdream.apk "lib/arm64-v8a/libstable_diffusion_core.so" -d app/src/main/jniLibs/arm64-v8a/
@@ -72,7 +76,7 @@ jobs:
           ls app/src/main/assets/qnnlibs/*V75*
           rm -f /tmp/localdream.apk
           ls -lh app/src/main/jniLibs/arm64-v8a/
-          ls -lh app/src/main/assets/qnnlibs/ | head -n 40
+          ls -lh app/src/main/assets/qnnlibs/
 
       - name: Build Debug APK
         run: |
@@ -82,17 +86,29 @@ jobs:
       - name: Mostrar errores
         if: failure()
         run: |
-          grep -nE -A8 "^e: |error:|ERROR:|What went wrong|Execution failed|Missing class" build.log | head -n 80
+          grep -nE -A8 "^e: |error:|ERROR:|What went wrong|Execution failed|Missing class" build.log | head -n 80 || true
+
       - name: Verificar firma e ID
         run: |
-          APK=$(find . -name "*.apk" -path "*debug*" | head -n1)
-          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n1)
-          $BT/apksigner verify --print-certs "$APK"
-          $BT/aapt2 dump badging "$APK" | grep "^package:"
+          APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name "*.apk" | head -n1 || true)
+          if [ -z "$APK" ]; then
+            echo "::error::No se encontró ningún APK debug en app/build/outputs/apk/debug."
+            exit 1
+          fi
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n1)
+          "$BT/apksigner" verify --print-certs "$APK"
+          "$BT/aapt2" dump badging "$APK" | grep "^package:"
+
       - name: Ver peso del APK
         run: |
-          ls -lh app/build/outputs/apk/debug/*.apk
-          unzip -lv app/build/outputs/apk/debug/*.apk | sort -k3 -nr | head -25
+          APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name "*.apk" | head -n1 || true)
+          if [ -z "$APK" ]; then
+            echo "::error::No se encontró ningún APK debug."
+            exit 1
+          fi
+          ls -lh "$APK"
+          unzip -lv "$APK" | sort -k3 -nr | head -25 || true
+
       - name: Run Unit Tests
         continue-on-error: true
         run: gradle :app:testDebugUnitTest --no-daemon
