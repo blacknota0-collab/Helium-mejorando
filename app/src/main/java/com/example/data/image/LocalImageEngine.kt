@@ -119,8 +119,8 @@ class LocalImageEngine(private val context: Context) {
         val assetList = runCatching { context.assets.list("qnnlibs").orEmpty() }.getOrDefault(emptyArray())
         if (assetList.isEmpty()) return
         runtimeDir.mkdirs()
-        runtimeDir.setReadable(true, false)
-        runtimeDir.setExecutable(true, false)
+        runtimeDir.setReadable(true, true)
+        runtimeDir.setExecutable(true, true)
         val validNames = assetList.toHashSet()
         // Limpia .so huérfanos de builds previas para ahorrar almacenamiento
         runtimeDir.listFiles().orEmpty()
@@ -138,8 +138,8 @@ class LocalImageEngine(private val context: Context) {
                 FileOutputStream(tmp).use { output -> input.copyTo(output, 64 * 1024) }
             }
             check(tmp.renameTo(outFile)) { "No se pudo preparar $name" }
-            outFile.setReadable(true, false)
-            outFile.setExecutable(true, false)
+            outFile.setReadable(true, true)
+            outFile.setExecutable(true, true)
             copied++
         }
     }
