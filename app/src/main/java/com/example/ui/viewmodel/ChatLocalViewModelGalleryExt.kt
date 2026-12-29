@@ -4,6 +4,7 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.core.graphics.scale
 import androidx.lifecycle.viewModelScope
 import com.example.data.image.GeneratedImageRecord
 import com.example.data.image.ImageAlbum
@@ -311,7 +312,7 @@ fun ChatLocalViewModel.describeImageToStudioPrompt(uri: Uri) {
                     val scale = VISION_MAX_DIM.toFloat() / maxSide
                     val w = (decoded.width * scale).toInt().coerceAtLeast(1)
                     val h = (decoded.height * scale).toInt().coerceAtLeast(1)
-                    Bitmap.createScaledBitmap(decoded, w, h, true)
+                    decoded.scale(w, h)
                 } else decoded
 
                 val outFile = File(app.cacheDir, "vision_prompt_${System.currentTimeMillis()}.jpg")
