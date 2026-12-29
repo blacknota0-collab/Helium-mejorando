@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.ClipData
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -50,14 +51,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -66,6 +68,7 @@ import com.example.data.model.Agent
 import com.example.data.model.TextProcessing
 import com.example.ui.components.AgentAvatar
 import com.example.ui.theme.LocalChatColors
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 private const val CATEGORY_ALL = "Todas"
@@ -91,7 +94,8 @@ fun AgentGeneratorDialog(
     onDismiss: () -> Unit,
 ) {
     val extra = LocalChatColors.current
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
 
     val existingNames = remember(existingAgents) {
         HashSet<String>(existingAgents.size * 2).apply {
@@ -331,8 +335,12 @@ fun AgentGeneratorDialog(
                                     IconButton(
                                         onClick = {
                                             val json = onExportCustomJson()
-                                            clipboard.setText(AnnotatedString(json))
-                                            onShowToast("Catálogo copiado en JSON")
+                                            scope.launch {
+                                                clipboard.setClipEntry(
+                                                    ClipEntry(ClipData.newPlainText("Catálogo de agentes JSON", json)),
+                                                )
+                                                onShowToast("Catálogo copiado en JSON")
+                                            }
                                         },
                                         enabled = customCatalogAgents.isNotEmpty(),
                                         modifier = Modifier.testTag("agent_catalog_export_json_button"),
@@ -437,8 +445,13 @@ fun AgentGeneratorDialog(
                                     if (agent.id.isNotBlank()) onDuplicateCustomAgent(agent.id)
                                 },
                                 onCopyJson = {
-                                    clipboard.setText(AnnotatedString(agent.toSingleJsonString()))
-                                    onShowToast("JSON de ${agent.name} copiado")
+                                    val json = agent.toSingleJsonString()
+                                    scope.launch {
+                                        clipboard.setClipEntry(
+                                            ClipEntry(ClipData.newPlainText(agent.name, json)),
+                                        )
+                                        onShowToast("JSON de ${agent.name} copiado")
+                                    }
                                 },
                                 onDeleteCustom = { agentToDelete = agent },
                             )
