@@ -1,0 +1,105 @@
+name: Build Chat Local APK
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle with cache
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+          gradle-version: '9.3.1'
+
+      - name: Ensure debug keystore exists (persistent via secret)
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
+            echo "Restored persistent debug.keystore from secret."
+          elif [ -f debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+            echo "Restored persistent debug.keystore from repository debug.keystore.base64."
+          elif [ ! -f debug.keystore ]; then
+            echo "::warning::DEBUG_KEYSTORE_BASE64 secret not set! Generating an ephemeral keystore — APKs from this run will NOT update previously installed versions."
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Bundle Local Dream v2.8.1 QNN + MNN runtime (unfiltered, CC BY-NC 4.0)
+        run: |
+          set -euo pipefail
+          LD_URL="https://github.com/xororz/local-dream/releases/download/v2.8.1/LocalDream_armv8a_2.8.1.apk"
+          echo "Downloading LocalDream_armv8a_2.8.1.apk..."
+          curl -fSL -o /tmp/localdream.apk "$LD_URL"
+          mkdir -p app/src/main/jniLibs/arm64-v8a app/src/main/assets/qnnlibs
+          # Extract ONLY libstable_diffusion_core.so to avoid duplicating AndroidX .so libs
+          unzip -o -j /tmp/localdream.apk "lib/arm64-v8a/libstable_diffusion_core.so" -d app/src/main/jniLibs/arm64-v8a/
+          # QNN: solo V75 (Snapdragon 8 Gen 3) + libs comunes
+          unzip -o -j /tmp/localdream.apk "assets/qnnlibs/*" -x "*V68*" "*V69*" "*V73*" "*V79*" "*V81*" -d app/src/main/assets/qnnlibs/
+          ls app/src/main/assets/qnnlibs/*V75*
+          rm -f /tmp/localdream.apk
+          ls -lh app/src/main/jniLibs/arm64-v8a/
+          ls -lh app/src/main/assets/qnnlibs/ | head -n 40
+
+      - name: Build Debug APK
+        run: |
+          set -o pipefail
+          gradle :app:assembleDebug --no-daemon 2>&1 | tee build.log
+
+      - name: Mostrar errores
+        if: failure()
+        run: |
+          grep -nE -A8 "^e: |error:|ERROR:|What went wrong|Execution failed|Missing class" build.log | head -n 80
+      - name: Verificar firma e ID
+        run: |
+          APK=$(find . -name "*.apk" -path "*debug*" | head -n1)
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n1)
+          $BT/apksigner verify --print-certs "$APK"
+          $BT/aapt2 dump badging "$APK" | grep "^package:"
+      - name: Ver peso del APK
+        run: |
+          ls -lh app/build/outputs/apk/debug/*.apk
+          unzip -lv app/build/outputs/apk/debug/*.apk | sort -k3 -nr | head -25
+      - name: Run Unit Tests
+        continue-on-error: true
+        run: gradle :app:testDebugUnitTest --no-daemon
+
+      - name: Upload Debug APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChatLocal-debug-apk-${{ github.run_number }}
+          path: app/build/outputs/apk/debug/*.apk
+          retention-days: 30

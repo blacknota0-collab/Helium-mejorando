@@ -1,0 +1,8 @@
+{
+  "name": "Remix Chat-helium-optimizado..",
+  "description": "Imported from GitHub: blacknota0-collab/Chat-helium-optimizado..",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

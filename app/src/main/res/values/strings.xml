@@ -1,0 +1,51 @@
+<resources>
+    <string name="app_name">Chat Local</string>
+    <string name="action_ask_chat_local">Preguntar a Chat Local</string>
+    <string name="shortcut_new_message">Nuevo mensaje</string>
+    <string name="shortcut_quiz">Cuestionario</string>
+    <string name="tab_chats">Chats</string>
+    <string name="tab_groups">Grupos</string>
+    <string name="tab_tools">Herramientas</string>
+    <string name="tab_library">Biblioteca</string>
+    <string name="tab_profile">Tú</string>
+    <string name="tab_tasks">Tareas</string>
+    <string name="status_no_model">Toca Tú → Modelo para elegir un archivo .litertlm</string>
+    <string name="status_model_ready">Modelo listo · se cargará al primer mensaje</string>
+    <string name="status_model_loading">Cargando modelo…</string>
+    <string name="status_online_device">en línea · en tu teléfono</string>
+    <string name="status_memory_freed">Memoria liberada · listo para el próximo mensaje</string>
+    <string name="search_placeholder">Buscar chats, mensajes, docs…</string>
+    <string name="message_placeholder">Escribe un mensaje…</string>
+    <string name="send_content_desc">Enviar mensaje</string>
+    <string name="stop_content_desc">Detener respuesta</string>
+    <string name="voice_content_desc">Dictar por voz</string>
+    <string name="attach_content_desc">Adjuntar archivo o foto</string>
+    <string name="back_content_desc">Volver</string>
+    <string name="more_content_desc">Más opciones</string>
+    <string name="scroll_bottom_desc">Ir al último mensaje</string>
+    <string name="hero_banner_desc">Ilustración de inteligencia artificial local</string>
+    <string name="empty_chats_desc">Sin conversaciones todavía</string>
+
+    <!-- Estudio de Imagen Local -->
+    <string name="image_studio_title">Estudio de Imagen Local</string>
+    <string name="image_studio_subtitle_ready">QNN + MNN · Sin censura · 100% offline</string>
+    <string name="image_studio_subtitle_pending">Motor nativo pendiente de compilar en GitHub</string>
+    <string name="image_studio_tab_generate">Generar</string>
+    <string name="image_studio_tab_gallery">Galería (%1$d)</string>
+    <string name="image_studio_unload_desc">Liberar motor de imagen</string>
+    <string name="image_studio_generate_cta">Generar imagen local</string>
+    <string name="image_studio_stop_cta">Detener generación</string>
+    <string name="image_studio_enhance_prompt">Mejorar prompt con E2B / E4B</string>
+    <string name="image_studio_enhance_negative">Mejorar negativo con E2B / E4B</string>
+    <string name="image_studio_negative_title">Prompt negativo</string>
+    <string name="image_studio_import_zip">Importar .zip</string>
+    <string name="image_studio_open_local_dream">Abrir Local Dream instalado</string>
+    <string name="image_studio_live_preview">Vista previa en vivo</string>
+    <string name="image_studio_select_mode">Seleccionar</string>
+    <string name="image_studio_gallery_empty">Todavía no hay imágenes generadas.\nCrea la primera desde la pestaña Generar.</string>
+    <string name="image_studio_attribution">Motor local basado en xororz/local-dream v2.8.1 (CC BY-NC 4.0) · uso personal sin conexión.</string>
+    <string name="common_cancel">Cancelar</string>
+    <string name="common_close">Cerrar</string>
+    <string name="common_delete">Eliminar</string>
+    <string name="common_reuse">Reutilizar</string>
+</resources>
