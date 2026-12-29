@@ -99,7 +99,29 @@ jobs:
 
       - name: Run Android Lint (optional audit)
         continue-on-error: true
-        run: gradle :app:lintDebug --no-daemon
+        run: |
+          set +e
+          gradle :app:lintDebug --no-daemon
+          status=$?
+          TXT_REPORT="app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt"
+          if [ -f "$TXT_REPORT" ]; then
+            echo "===== REPORTE COMPLETO DE LINT ====="
+            cat "$TXT_REPORT"
+          else
+            echo "No se encontro el reporte de texto de Lint en $TXT_REPORT"
+          fi
+          exit $status
+
+      - name: Upload Lint Report Artifact
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChatLocal-lint-report-${{ github.run_number }}
+          path: |
+            app/build/reports/lint-results-debug.html
+            app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
