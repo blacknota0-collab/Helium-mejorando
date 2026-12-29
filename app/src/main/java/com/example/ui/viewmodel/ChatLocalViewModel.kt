@@ -2234,5 +2234,5 @@ class ChatLocalViewModel(app: Application) : AndroidViewModel(app) {
         val run = _uiState.value.toolOverlay as? ToolOverlay.TrainerRun ?: return
         startTrainer(run.material, run.completed, run.scenario)
     }
-
+}
     // ---------- Docum
