@@ -72,7 +72,7 @@ fun ChatLocalTheme(
     // (~30 Color + 1 ColorScheme allocation por recomposición). Como el tema está
     // en la raíz de la app, cualquier invalidación propaga a toda la UI.
     val colorScheme: ColorScheme = remember(themeMode, accentIndex, isDark, useDynamic) {
-        if (useDynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && accentIndex == 4) {
             return@remember if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
         val (primary, primaryDark, bubbleDark, bubbleLight) = when (accentIndex.coerceIn(0, 3)) {
