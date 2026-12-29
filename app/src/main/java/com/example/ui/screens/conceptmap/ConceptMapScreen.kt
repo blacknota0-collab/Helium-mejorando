@@ -36,6 +36,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
+import androidx.compose.material.icons.automirrored.outlined.NoteAdd
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.outlined.Add
@@ -44,10 +46,8 @@ import androidx.compose.material.icons.outlined.CenterFocusStrong
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.NoteAdd
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Share
@@ -204,7 +204,7 @@ fun ConceptMapViewerOverlay(
                         )
                         DropdownMenuItem(
                             text = { Text("Guardar esquema en Notas") },
-                            leadingIcon = { Icon(Icons.Outlined.NoteAdd, contentDescription = null) },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Outlined.NoteAdd, contentDescription = null) },
                             onClick = {
                                 showOverflow = false
                                 onSaveAsNote(map.toOutlineMarkdown())
@@ -254,7 +254,7 @@ fun ConceptMapViewerOverlay(
                 )
                 ViewSegmentChip(
                     label = "Esquema",
-                    icon = Icons.Outlined.FormatListBulleted,
+                    icon = Icons.AutoMirrored.Outlined.FormatListBulleted,
                     selected = activeTab == VIEW_OUTLINE,
                     onClick = { activeTab = VIEW_OUTLINE },
                     testTag = "concept_map_tab_outline",
@@ -1002,7 +1002,7 @@ private fun ConceptMapOutlineView(
                 modifier = Modifier.weight(1f),
                 colors = ButtonDefaults.buttonColors(containerColor = extra.accent, contentColor = extra.onAccent),
             ) {
-                Icon(Icons.Outlined.NoteAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.AutoMirrored.Outlined.NoteAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("A Notas")
             }
