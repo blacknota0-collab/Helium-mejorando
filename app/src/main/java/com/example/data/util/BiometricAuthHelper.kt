@@ -18,7 +18,6 @@ object BiometricAuthHelper {
 
     /** Returns true when native BiometricPrompt can authenticate with biometrics or device credential. */
     fun canUseNativeBiometricPrompt(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             runCatching {
                 val bm = context.getSystemService(BiometricManager::class.java) ?: return false
@@ -45,7 +44,6 @@ object BiometricAuthHelper {
         onSuccess: () -> Unit,
         onError: (String) -> Unit = {},
     ): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
         if (!canUseNativeBiometricPrompt(activity)) return false
         return runCatching {
             val builder = BiometricPrompt.Builder(activity)
@@ -56,7 +54,7 @@ object BiometricAuthHelper {
                     BiometricManager.Authenticators.BIOMETRIC_STRONG or
                         BiometricManager.Authenticators.DEVICE_CREDENTIAL,
                 )
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            } else {
                 @Suppress("DEPRECATION")
                 builder.setDeviceCredentialAllowed(true)
             }
