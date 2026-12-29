@@ -294,7 +294,12 @@ class SpeechDictationController(
         }
         runCatching {
             val sr = recognizer ?: run {
-                val created = if (isOnDeviceAvailable() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val created = if (
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    runCatching {
+                        android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)
+                    }.getOrDefault(false)
+                ) {
                     android.speech.SpeechRecognizer.createOnDeviceSpeechRecognizer(appContext)
                 } else {
                     android.speech.SpeechRecognizer.createSpeechRecognizer(appContext)
