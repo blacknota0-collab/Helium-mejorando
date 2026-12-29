@@ -350,7 +350,7 @@ fun ToolOverlayHost(
             }
 
             is ToolOverlay.SavedQuizzesList -> {
-                val fmt = remember { SimpleDateFormat("d MMM, HH:mm", Locale("es")) }
+                val fmt = remember { SimpleDateFormat("d MMM, HH:mm", Locale.forLanguageTag("es")) }
                 OverlayScaffold(title = "Cuestionarios guardados", onBack = { viewModel.dismissOverlay() }) {
                     if (overlay.quizzes.isEmpty()) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -1494,7 +1494,7 @@ private fun NotesListView(overlay: ToolOverlay.NotesList, viewModel: ChatLocalVi
 private fun FavoritesListView(overlay: ToolOverlay.FavoritesList, viewModel: ChatLocalViewModel) {
     val extra = LocalChatColors.current
     val context = LocalContext.current
-    val fmt = remember { SimpleDateFormat("d MMM yyyy", Locale("es")) }
+    val fmt = remember { SimpleDateFormat("d MMM yyyy", Locale.forLanguageTag("es")) }
     var search by remember(overlay.query) { mutableStateOf(overlay.query) }
     var taggingItem by remember { mutableStateOf<com.example.data.model.FavoriteItem?>(null) }
 
