@@ -13,7 +13,7 @@
         android:layout_height="match_parent"
         android:layout_weight="1"
         android:gravity="center"
-        android:text="💬\nMensaje"
+        android:text="@string/widget_new_message"
         android:textColor="#FFFFFF"
         android:textSize="13sp"
         android:textStyle="bold" />
@@ -24,7 +24,7 @@
         android:layout_height="match_parent"
         android:layout_weight="1"
         android:gravity="center"
-        android:text="📝\nNota"
+        android:text="@string/widget_note"
         android:textColor="#FFFFFF"
         android:textSize="13sp"
         android:textStyle="bold" />
@@ -35,7 +35,7 @@
         android:layout_height="match_parent"
         android:layout_weight="1"
         android:gravity="center"
-        android:text="🎓\nQuiz"
+        android:text="@string/widget_quiz"
         android:textColor="#FFFFFF"
         android:textSize="13sp"
         android:textStyle="bold" />
