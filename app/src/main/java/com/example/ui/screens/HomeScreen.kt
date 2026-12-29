@@ -25,13 +25,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.StarOutline
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material3.FilterChip
@@ -84,8 +84,8 @@ fun ContactsListScreen(
     onOpenTools: () -> Unit,
     onOpenFavorites: () -> Unit,
     onOpenArchived: () -> Unit,
-    onOpenAgentGenerator: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    onOpenAgentGenerator: (() -> Unit)? = null,
 ) {
     val extra = LocalChatColors.current
     val context = LocalContext.current
@@ -403,7 +403,7 @@ private fun ContactRow(
                     )
                     if (contact.isStudyMode) {
                         Icon(
-                            imageVector = Icons.Rounded.MenuBook,
+                            imageVector = Icons.AutoMirrored.Rounded.MenuBook,
                             contentDescription = "Modo estudio",
                             tint = extra.accent,
                             modifier = Modifier.size(15.dp),
