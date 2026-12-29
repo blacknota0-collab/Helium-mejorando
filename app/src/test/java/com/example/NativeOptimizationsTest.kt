@@ -136,4 +136,11 @@ class NativeOptimizationsTest {
         val joined = com.example.data.util.AppUtils.formatLocalizedList(listOf("Uno", "Dos", "Tres"))
         assertTrue(joined.contains("Uno") && joined.contains("Dos") && joined.contains("Tres"))
     }
+
+    @Test
+    fun expectedFlowExceptionSkipsStackTrace() {
+        val ex = com.example.data.util.ExpectedFlowException("cancelado")
+        assertEquals("cancelado", ex.message)
+        assertTrue(ex.stackTrace.isEmpty())
+    }
 }

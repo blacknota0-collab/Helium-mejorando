@@ -475,13 +475,17 @@ fun ProfileScreen(
                     }
 
                     Text("Color principal", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
                         accentOptions.forEachIndexed { idx, (swatch, desc) ->
                             key(idx) {
                                 val selected = state.settings.accentIndex == idx
                                 Box(
                                     modifier = Modifier
-                                        .size(44.dp)
+                                        .size(48.dp)
                                         .clip(CircleShape)
                                         .background(swatch)
                                         .border(
@@ -489,12 +493,25 @@ fun ProfileScreen(
                                             color = if (selected) MaterialTheme.colorScheme.onSurface else Color.Transparent,
                                             shape = CircleShape,
                                         )
-                                        .clickable { viewModel.updateSettings { it.copy(accentIndex = idx) } },
+                                        .clickable { viewModel.updateSettings { it.copy(accentIndex = idx) } }
+                                        .testTag("accent_swatch_$idx"),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     if (selected) Icon(Icons.Outlined.Check, contentDescription = desc, tint = Color.White)
                                 }
                             }
+                        }
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                            FilterChip(
+                                selected = state.settings.accentIndex == 4,
+                                onClick = { viewModel.updateSettings { it.copy(accentIndex = 4) } },
+                                label = { Text("Dinámico (One UI)") },
+                                modifier = Modifier.testTag("accent_dynamic_chip"),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = extra.accentSoft,
+                                    selectedLabelColor = extra.accent,
+                                ),
+                            )
                         }
                     }
 

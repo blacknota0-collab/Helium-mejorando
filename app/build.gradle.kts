@@ -69,6 +69,9 @@ android {
   buildFeatures {
     compose = true
     buildConfig = true
+    aidl = false
+    shaders = false
+    resValues = false
   }
   packaging {
     jniLibs {
@@ -84,7 +87,9 @@ android {
         "META-INF/NOTICE.txt",
         "META-INF/NOTICE.md",
         "META-INF/AL2.0",
-        "META-INF/LGPL2.1"
+        "META-INF/LGPL2.1",
+        "META-INF/*.version",
+        "DebugProbesKt.bin"
       )
     }
   }

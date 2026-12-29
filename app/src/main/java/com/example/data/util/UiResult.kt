@@ -27,3 +27,11 @@ inline fun <T> runCatchingResult(
 } catch (t: Throwable) {
     UiResult.Error(t.message?.takeIf { it.isNotBlank() } ?: fallbackMessage, t)
 }
+
+/**
+ * Lightweight exception for expected validation/cancellation flows that skips
+ * expensive JVM stack-trace capture.
+ */
+class ExpectedFlowException(message: String) : RuntimeException(message) {
+    override fun fillInStackTrace(): Throwable = this
+}

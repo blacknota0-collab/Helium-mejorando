@@ -15,6 +15,7 @@ import android.graphics.pdf.PdfRenderer
 import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
+import android.os.FileUtils
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import android.text.Html
@@ -29,6 +30,7 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -121,10 +123,13 @@ class DocumentProcessor(private val context: Context) {
     private val mdImageLineRegex = Regex("^!\\[[^]]*]\\(([^)]+)\\)$")
     private val docxTagRegex = Regex("<(?!br)[^>]+>")
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val heavyIoDispatcher = Dispatchers.IO.limitedParallelism(2)
+
     private fun recognizeText(recognizer: TextRecognizer, bitmap: Bitmap): String =
         Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0))).text
 
-    suspend fun extractTextFromImage(uri: Uri): String = withContext(Dispatchers.IO) {
+    suspend fun extractTextFromImage(uri: Uri): String = withContext(heavyIoDispatcher) {
         val bitmap = decodeScaledBitmap(uri, maxDimension = 2500)
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         try {
@@ -135,7 +140,7 @@ class DocumentProcessor(private val context: Context) {
         }
     }
 
-    suspend fun saveScaledChatPhoto(uri: Uri, targetDir: File): File = withContext(Dispatchers.IO) {
+    suspend fun saveScaledChatPhoto(uri: Uri, targetDir: File): File = withContext(heavyIoDispatcher) {
         targetDir.mkdirs()
         val bitmap = decodeScaledBitmap(uri, maxDimension = 1280)
         val file = File(targetDir, "chat_${System.currentTimeMillis()}.webp")
@@ -326,13 +331,19 @@ class DocumentProcessor(private val context: Context) {
         startPage: Int = 1,
         endPage: Int = Int.MAX_VALUE,
         onProgress: (currentPage: Int, totalPages: Int, status: String) -> Unit,
-    ): PdfImportResult = withContext(Dispatchers.IO) {
+    ): PdfImportResult = withContext(heavyIoDispatcher) {
         docsDir.mkdirs()
         val tempPdf = File(context.cacheDir, "pdf_in_${System.currentTimeMillis()}.pdf")
         var tmpMdFile: File? = null
         try {
             val copiedBytes = context.contentResolver.openInputStream(uri)?.use { input ->
-                tempPdf.outputStream().use { output -> input.copyTo(output) }
+                tempPdf.outputStream().use { output ->
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        FileUtils.copy(input, output)
+                    } else {
+                        input.copyTo(output)
+                    }
+                }
             } ?: error("No se pudo abrir el PDF")
             val effectiveSize = if (sizeBytes > 0L) sizeBytes else copiedBytes
             val baseName = pdfMarkdownBaseName(displayName, effectiveSize)

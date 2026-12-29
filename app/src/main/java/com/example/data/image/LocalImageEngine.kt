@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Base64
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -43,6 +44,9 @@ class LocalImageEngine(private val context: Context) {
         const val HEALTH_TIMEOUT_MS = 60_000L
         const val MAX_LOG_LINES = 25
     }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val engineDispatcher = Dispatchers.IO.limitedParallelism(1)
 
     private val nativeDir: File get() = File(context.applicationInfo.nativeLibraryDir)
     private val executableFile: File get() = File(nativeDir, EXECUTABLE_NAME)
@@ -143,7 +147,7 @@ class LocalImageEngine(private val context: Context) {
     private suspend fun ensureServerRunning(
         model: LocalImageModel,
         onStatus: (String) -> Unit,
-    ) = withContext(Dispatchers.IO) {
+    ) = withContext(engineDispatcher) {
         if (!isBinaryPresent) {
             error("El motor nativo (libstable_diffusion_core.so) no está incluido en esta compilación. Compila el APK desde GitHub Actions para integrarlo.")
         }
@@ -264,7 +268,7 @@ class LocalImageEngine(private val context: Context) {
         request: ImageGenerationRequest,
         onStatus: (String) -> Unit,
         onProgress: (step: Int, total: Int, previewBytes: ByteArray?) -> Unit,
-    ): GenerationOutput = withContext(Dispatchers.IO) {
+    ): GenerationOutput = withContext(engineDispatcher) {
         cancelRequested.set(false)
         ensureServerRunning(request.model, onStatus)
 

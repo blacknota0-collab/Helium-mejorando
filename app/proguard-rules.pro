@@ -35,3 +35,10 @@
 -keep class com.example.TrabajoService { *; }
 -keep class com.example.PreguntarActivity { *; }
 -keep class com.example.ChatLocalTileService { *; }
+
+# Strip verbose/debug/info logs in release builds to avoid String allocations & I/O
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}

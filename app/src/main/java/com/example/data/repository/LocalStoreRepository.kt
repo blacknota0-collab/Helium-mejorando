@@ -191,7 +191,7 @@ class LocalStoreRepository(private val context: Context) {
             fontScale = prefs.getFloat("letra", 1f),
             compactMode = prefs.getBoolean("compacto", false),
             largeButtons = prefs.getBoolean("grandes", false),
-            accentIndex = prefs.getInt("color", 0).coerceIn(0, 3),
+            accentIndex = prefs.getInt("color", 0).coerceIn(0, 4),
             splitPaneMode = prefs.getInt("lado", 0).coerceIn(0, 2),
             backupFolderUri = prefs.getString("carpeta", null),
             lastBackupSignature = prefs.getString("firma", null),

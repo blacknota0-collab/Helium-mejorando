@@ -1,11 +1,14 @@
 package com.example.ui.theme
 
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -13,6 +16,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
 @Immutable
@@ -61,11 +65,16 @@ fun ChatLocalTheme(
         2 -> true
         else -> isSystemInDarkTheme()
     }
+    val context = LocalContext.current
+    val useDynamic = accentIndex == 4 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     // Memoizamos el ColorScheme: antes se construía en cada recomposición del tema
     // (~30 Color + 1 ColorScheme allocation por recomposición). Como el tema está
     // en la raíz de la app, cualquier invalidación propaga a toda la UI.
-    val colorScheme: ColorScheme = remember(themeMode, accentIndex, isDark) {
+    val colorScheme: ColorScheme = remember(themeMode, accentIndex, isDark, useDynamic) {
+        if (useDynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            return@remember if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        }
         val (primary, primaryDark, bubbleDark, bubbleLight) = when (accentIndex.coerceIn(0, 3)) {
             1 -> Quad(AccentCobalt, AccentCobaltDark, AccentCobaltBubbleDark, AccentCobaltBubbleLight)
             2 -> Quad(AccentAmethyst, AccentAmethystDark, AccentAmethystBubbleDark, AccentAmethystBubbleLight)
@@ -133,7 +142,20 @@ fun ChatLocalTheme(
     }
 
     // Memoizamos ChatLocalColors: antes se construía en cada recomposición del tema.
-    val extraColors: ChatLocalColors = remember(themeMode, accentIndex, isDark) {
+    val extraColors: ChatLocalColors = remember(themeMode, accentIndex, isDark, colorScheme, useDynamic) {
+        if (useDynamic) {
+            return@remember ChatLocalColors(
+                myBubble = colorScheme.primaryContainer,
+                otherBubble = colorScheme.surfaceContainer,
+                codeBackground = if (isDark) CodeBlockDarkBg else CodeBlockLightBg,
+                accent = colorScheme.primary,
+                onAccent = colorScheme.onPrimary,
+                accentSoft = colorScheme.primary.copy(alpha = if (isDark) 0.18f else 0.12f),
+                mutedText = colorScheme.onSurfaceVariant,
+                border = colorScheme.outlineVariant,
+                isDark = isDark,
+            )
+        }
         val (primary, primaryDark, bubbleDark, bubbleLight) = when (accentIndex.coerceIn(0, 3)) {
             1 -> Quad(AccentCobalt, AccentCobaltDark, AccentCobaltBubbleDark, AccentCobaltBubbleLight)
             2 -> Quad(AccentAmethyst, AccentAmethystDark, AccentAmethystBubbleDark, AccentAmethystBubbleLight)

@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -216,18 +217,25 @@ fun ConceptMapInlinePreviewCard(
                             }
                         },
                 ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val step = 22.dp.toPx()
-                        var x = (offsetX % step + step) % step
-                        while (x < size.width) {
-                            var y = (offsetY % step + step) % step
-                            while (y < size.height) {
-                                drawCircle(dotColor, radius = 1.1.dp.toPx(), center = Offset(x, y))
-                                y += step
-                            }
-                            x += step
-                        }
-                    }
+                    Spacer(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .drawWithCache {
+                                val step = 22.dp.toPx()
+                                val radius = 1.1.dp.toPx()
+                                onDrawBehind {
+                                    var x = (offsetX % step + step) % step
+                                    while (x < size.width) {
+                                        var y = (offsetY % step + step) % step
+                                        while (y < size.height) {
+                                            drawCircle(dotColor, radius = radius, center = Offset(x, y))
+                                            y += step
+                                        }
+                                        x += step
+                                    }
+                                }
+                            },
+                    )
 
                     Box(
                         modifier = Modifier
