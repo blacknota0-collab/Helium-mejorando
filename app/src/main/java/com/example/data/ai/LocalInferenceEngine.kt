@@ -44,6 +44,8 @@ data class DeviceMemoryInfo(
     val loadedSlot: ModelSlot?,
     val backendLabel: String,
     val activeContextTokens: Int,
+    val nativeHeapUsedMb: Long = 0L,
+    val socLabel: String = "",
 ) {
     val isModelPresent: Boolean get() = isFastModelPresent || isProModelPresent
     val isLoadedInRam: Boolean get() = loadedSlot != null
@@ -678,6 +680,14 @@ class LocalInferenceEngine(
         val am = context.getSystemService(ActivityManager::class.java)
         val memInfo = ActivityManager.MemoryInfo()
         am?.getMemoryInfo(memInfo)
+        val nativeHeapMb = Debug.getNativeHeapAllocatedSize() / 1_048_576L
+        val socLabel = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            listOf(android.os.Build.SOC_MANUFACTURER, android.os.Build.SOC_MODEL)
+                .filter { it.isNotBlank() && !it.equals("unknown", ignoreCase = true) }
+                .joinToString(" ")
+        } else {
+            ""
+        }
         val info = DeviceMemoryInfo(
             availableMb = memInfo.availMem / 1_048_576L,
             totalMb = memInfo.totalMem / 1_048_576L,
@@ -689,6 +699,8 @@ class LocalInferenceEngine(
             loadedSlot = loadedSlot,
             backendLabel = backendLabel,
             activeContextTokens = activeContextTokens,
+            nativeHeapUsedMb = nativeHeapMb,
+            socLabel = socLabel,
         )
         lastMemInfo = info
         lastMemInfoAt = now

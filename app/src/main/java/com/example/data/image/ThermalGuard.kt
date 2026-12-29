@@ -32,10 +32,19 @@ object ThermalGuard {
             0
         }
 
+        val sticky = runCatching { context.registerReceiver(null, BATTERY_FILTER) }.getOrNull()
         val batteryTempC = runCatching {
-            val sticky = context.registerReceiver(null, BATTERY_FILTER)
             val tenths = sticky?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE) ?: Int.MIN_VALUE
             if (tenths != Int.MIN_VALUE && tenths > 0) tenths / 10f else null
+        }.getOrNull()
+        val isCharging = runCatching {
+            val status = sticky?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+            status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+        }.getOrDefault(false)
+        val batteryLevelPct = runCatching {
+            val level = sticky?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = sticky?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+            if (level >= 0 && scale > 0) ((level * 100f) / scale).toInt().coerceIn(0, 100) else null
         }.getOrNull()
 
         val thermalHot = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -53,10 +62,15 @@ object ThermalGuard {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && statusLevel >= PowerManager.THERMAL_STATUS_LIGHT -> "Templado"
             else -> "Normal"
         }
-        val label = if (batteryTempC != null) {
-            "$statusName · ${formatBatteryTemp(batteryTempC)}"
+        val chargingHint = if (isCharging && (thermalHot || (batteryTempC != null && batteryTempC >= threshold - 2f))) {
+            " · Cargando"
         } else {
-            statusName
+            ""
+        }
+        val label = if (batteryTempC != null) {
+            "$statusName · ${formatBatteryTemp(batteryTempC)}$chargingHint"
+        } else {
+            "$statusName$chargingHint"
         }
 
         return ThermalSnapshot(
@@ -64,6 +78,8 @@ object ThermalGuard {
             batteryTempC = batteryTempC,
             shouldPause = shouldPause,
             label = label,
+            isCharging = isCharging,
+            batteryLevelPct = batteryLevelPct,
         )
     }
 

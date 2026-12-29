@@ -139,31 +139,43 @@ class MainActivity : ComponentActivity() {
     private var pendingModelSlot: ModelSlot = ModelSlot.FAST
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        com.example.data.util.RuntimeDiagnostics.enableDebugStrictMode()
-        super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        configureLowRamImageLoader()
-        com.example.data.util.CacheCleaner.sweepWithQuota(this, cacheDir)
-        registerDynamicShortcuts()
+        android.os.Trace.beginSection("ChatLocal:Startup")
+        try {
+            com.example.data.util.RuntimeDiagnostics.enableDebugStrictMode()
+            super.onCreate(savedInstanceState)
+            enableEdgeToEdge()
+            configureLowRamImageLoader()
 
-        com.example.data.util.RuntimeDiagnostics.consumeRecentLowMemoryExit(this)?.let {
-            viewModel.emitToast(
-                "La sesión anterior se cerró por poca RAM. Usa el modelo rápido (E2B) si se repite.",
-            )
-        }
+            if (savedInstanceState == null) {
+                handleIncomingIntent(intent)
+            }
 
-        if (savedInstanceState == null) {
-            handleIncomingIntent(intent)
+            // Defer non-critical startup work until the main thread finishes drawing frame 1.
+            android.os.Looper.myQueue().addIdleHandler {
+                if (!isFinishing && !isDestroyed) {
+                    com.example.data.util.CacheCleaner.sweepWithQuota(this, cacheDir)
+                    registerDynamicShortcuts()
+                    com.example.data.util.RuntimeDiagnostics.consumeRecentLowMemoryExit(this)?.let {
+                        viewModel.emitToast(
+                            "La sesión anterior se cerró por poca RAM. Usa el modelo rápido (E2B) si se repite.",
+                        )
+                    }
+                }
+                false // run once
+            }
+        } finally {
+            android.os.Trace.endSection()
         }
 
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
 
-            // Request notification permission on Android 13+
+            // Request notification permission on Android 13+ and inform ART startup completed.
             val notifLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestPermission(),
             ) {}
             LaunchedEffect(Unit) {
+                runCatching { reportFullyDrawn() }
                 if (Build.VERSION.SDK_INT >= 33) {
                     notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
@@ -546,6 +558,10 @@ override fun onDestroy() {
             "atajo.nuevo" -> {
                 intent.action = Intent.ACTION_MAIN
                 viewModel.uiState.value.contacts.firstOrNull { !it.isGroup }?.let { viewModel.openChat(it) }
+            }
+            "atajo.estudio" -> {
+                intent.action = Intent.ACTION_MAIN
+                viewModel.openImageStudio()
             }
             Intent.ACTION_SEND -> {
                 @Suppress("DEPRECATION")

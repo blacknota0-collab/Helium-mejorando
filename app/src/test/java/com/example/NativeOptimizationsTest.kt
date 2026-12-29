@@ -60,4 +60,28 @@ class NativeOptimizationsTest {
         val (_, isUser) = RuntimeDiagnostics.classifyExitReason(ApplicationExitInfo.REASON_USER_REQUESTED)
         assertFalse(isUser)
     }
+
+    @Test
+    fun atomicWriteAndMimeTypeWorkWithNativeApis() {
+        val dir = Files.createTempDirectory("chatlocal_atomic_").toFile()
+        try {
+            val target = File(dir, "sample.json")
+            com.example.data.util.AppUtils.writeAtomically(target, "{\"ok\":true}")
+            assertTrue(target.exists())
+            assertEquals("{\"ok\":true}", target.readText())
+            // Overwrite atomically
+            com.example.data.util.AppUtils.writeAtomically(target, "{\"ok\":2}")
+            assertEquals("{\"ok\":2}", target.readText())
+            assertEquals("application/pdf", com.example.data.util.AppUtils.resolveMimeType("notes.pdf"))
+            assertEquals("text/plain", com.example.data.util.AppUtils.resolveMimeType("readme.txt"))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun trabajoServiceActionConstantsAreDistinctForIpc() {
+        assertFalse(com.example.TrabajoService.ACTION_STOP == com.example.TrabajoService.ACTION_STOP_BROADCAST)
+        assertTrue(com.example.TrabajoService.MSG_GET_WORKER_STATS != com.example.TrabajoService.MSG_STOP_WORKER)
+    }
 }

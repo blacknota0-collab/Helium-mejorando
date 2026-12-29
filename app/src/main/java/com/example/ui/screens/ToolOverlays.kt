@@ -616,7 +616,14 @@ fun ToolOverlayHost(
                                         ?: "No (se carga al usar)",
                                 )
                                 StatusLine("RAM libre", "${info.availableMb} / ${info.totalMb} MB")
-                                StatusLine("Usada por la app", "${info.appUsedMb} MB")
+                                StatusLine("Heap nativo C++", "${info.nativeHeapUsedMb} MB")
+                                if (info.socLabel.isNotBlank()) {
+                                    StatusLine("Procesador (SoC)", info.socLabel)
+                                }
+                                StatusLine("Proceso worker", ":ai_worker (aislado)")
+                                if (info.appUsedMb > 0L) {
+                                    StatusLine("Usada por la app (PSS)", "${info.appUsedMb} MB")
+                                }
                                 if (overlay.speedResult != null) {
                                     StatusLine("Velocidad", overlay.speedResult)
                                 }

@@ -125,6 +125,7 @@ class ChatLocalViewModel(app: Application) : AndroidViewModel(app) {
     private var rushHourAccumulatedMs = 0L
 
     private var removeThermalListener: (() -> Unit)? = null
+    private var workerStopReceiver: android.content.BroadcastReceiver? = null
 
     init {
         refreshAll()
@@ -134,6 +135,7 @@ class ChatLocalViewModel(app: Application) : AndroidViewModel(app) {
         removeThermalListener = com.example.data.image.ThermalGuard.registerListener(getApplication()) {
             refreshThermalStatus()
         }
+        registerWorkerStopReceiver()
         viewModelScope.launch {
             TrabajoService.stopSignals.collect {
                 if (_uiState.value.isBusy) stopGeneration()
@@ -3108,7 +3110,32 @@ fun askDocumentByName(docName: String, question: String) {
         }
     }
 
+    private fun registerWorkerStopReceiver() {
+        val app = getApplication<Application>()
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: android.content.Context?, intent: Intent?) {
+                if (intent?.action != TrabajoService.ACTION_STOP_BROADCAST) return
+                if (_uiState.value.isBusy) stopGeneration()
+                if (_uiState.value.imageStudio.isGenerating) cancelImageGeneration()
+            }
+        }
+        val filter = android.content.IntentFilter(TrabajoService.ACTION_STOP_BROADCAST)
+        runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                app.registerReceiver(receiver, filter, android.content.Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                app.registerReceiver(receiver, filter)
+            }
+            workerStopReceiver = receiver
+        }
+    }
+
     override fun onCleared() {
+        workerStopReceiver?.let { r ->
+            runCatching { getApplication<Application>().unregisterReceiver(r) }
+        }
+        workerStopReceiver = null
         removeThermalListener?.invoke()
         removeThermalListener = null
         idleReleaseJob?.cancel()

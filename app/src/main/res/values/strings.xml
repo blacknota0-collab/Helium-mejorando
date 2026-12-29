@@ -2,6 +2,7 @@
     <string name="app_name">Chat Local</string>
     <string name="action_ask_chat_local">Preguntar a Chat Local</string>
     <string name="shortcut_new_message">Nuevo mensaje</string>
+    <string name="shortcut_studio">Estudio de imagen</string>
     <string name="shortcut_quiz">Cuestionario</string>
     <string name="tab_chats">Chats</string>
     <string name="tab_groups">Grupos</string>

@@ -1,36 +1,41 @@
 package com.example.data.util
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
+import android.os.PersistableBundle
 import android.os.StatFs
+import android.text.format.DateUtils
+import android.util.AtomicFile
+import android.webkit.MimeTypeMap
 import android.widget.Toast
 import java.io.File
+import java.io.FileOutputStream
 
 /**
- * Shared low-level helpers used across repositories, stores, and UI screens
- * to eliminate duplicated atomic file writes, byte formatting, and clipboard logic.
- *
- * OPTIMIZADO:
- * - writeAtomically con fsync antes de rename (más seguro en Android)
- * - formatBytes sin String.format (evita allocs + locale lookups)
- * - copyToClipboard reutiliza el servicio (menos lookups)
- * - availableStorageBytes / hasEnoughStorage con StatFs
+ * Shared low-level helpers using native Android APIs:
+ * - `android.util.AtomicFile` for crash-safe file writes with rollback support.
+ * - `StatFs` storage headroom guards.
+ * - `ClipDescription.EXTRA_IS_SENSITIVE` (Android 13+) for private clipboard text.
+ * - `DateUtils.getRelativeTimeSpanString` & `MimeTypeMap`.
  */
 object AppUtils {
     const val MIN_STORAGE_RESERVE_BYTES: Long = 200L * 1024L * 1024L
 
     fun writeAtomically(file: File, content: String) {
         file.parentFile?.mkdirs()
-        val tmp = File(file.parentFile, "${file.name}.tmp")
-        tmp.outputStream().use { out ->
+        val atomicFile = AtomicFile(file)
+        var out: FileOutputStream? = null
+        try {
+            out = atomicFile.startWrite()
             out.write(content.toByteArray(Charsets.UTF_8))
             out.flush()
-            runCatching { out.fd.sync() }
-        }
-        if (!tmp.renameTo(file)) {
-            file.writeText(content)
-            tmp.delete()
+            atomicFile.finishWrite(out)
+        } catch (t: Throwable) {
+            if (out != null) atomicFile.failWrite(out)
+            throw t
         }
     }
 
@@ -67,6 +72,24 @@ object AppUtils {
         return "$bytes B"
     }
 
+    /** Formats a timestamp relative to now using native Android `DateUtils`. */
+    fun formatRelativeTime(timestampMs: Long, nowMs: Long = System.currentTimeMillis()): String {
+        if (timestampMs <= 0L) return ""
+        return DateUtils.getRelativeTimeSpanString(
+            timestampMs,
+            nowMs,
+            DateUtils.MINUTE_IN_MILLIS,
+            DateUtils.FORMAT_ABBREV_RELATIVE,
+        ).toString()
+    }
+
+    /** Resolves a MIME type from a file name or extension using native `MimeTypeMap`. */
+    fun resolveMimeType(fileNameOrExt: String, fallback: String = "application/octet-stream"): String {
+        val ext = fileNameOrExt.substringAfterLast('.', fileNameOrExt).lowercase()
+        if (ext.isBlank()) return fallback
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: fallback
+    }
+
     /** Formatea un float con N decimales sin String.format (evita allocs de Formatter). */
     private fun appendDecimals(value: Float, decimals: Int): String {
         val factor = if (decimals == 2) 100 else 10
@@ -79,9 +102,20 @@ object AppUtils {
         }
     }
 
-    fun copyToClipboard(context: Context, label: String, text: String, toastMessage: String = "Copiado") {
-        context.getSystemService(ClipboardManager::class.java)
-            ?.setPrimaryClip(ClipData.newPlainText(label, text))
+    fun copyToClipboard(
+        context: Context,
+        label: String,
+        text: String,
+        toastMessage: String = "Copiado",
+        isSensitive: Boolean = false,
+    ) {
+        val clip = ClipData.newPlainText(label, text)
+        if (isSensitive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            clip.description.extras = PersistableBundle().apply {
+                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+            }
+        }
+        context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
         if (toastMessage.isNotBlank()) {
             Toast.makeText(context, toastMessage, Toast.LENGTH_SHORT).show()
         }

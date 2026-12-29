@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="static_nuevo"
+        android:shortcutShortLabel="@string/shortcut_new_message">
+        <intent
+            android:action="atajo.nuevo"
+            android:targetClass="com.example.MainActivity"
+            android:targetPackage="com.aistudio.chatlocal.uzlfvu" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="static_estudio"
+        android:shortcutShortLabel="@string/shortcut_studio">
+        <intent
+            android:action="atajo.estudio"
+            android:targetClass="com.example.MainActivity"
+            android:targetPackage="com.aistudio.chatlocal.uzlfvu" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="static_quiz"
+        android:shortcutShortLabel="@string/shortcut_quiz">
+        <intent
+            android:action="atajo.quiz"
+            android:targetClass="com.example.MainActivity"
+            android:targetPackage="com.aistudio.chatlocal.uzlfvu" />
+    </shortcut>
+</shortcuts>

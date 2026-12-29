@@ -97,6 +97,8 @@ data class ThermalSnapshot(
     val batteryTempC: Float? = null,
     val shouldPause: Boolean = false,
     val label: String = "Normal",
+    val isCharging: Boolean = false,
+    val batteryLevelPct: Int? = null,
 )
 
 @Immutable
