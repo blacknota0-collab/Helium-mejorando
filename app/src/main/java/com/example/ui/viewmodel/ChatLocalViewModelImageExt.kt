@@ -3,7 +3,6 @@ package com.example.ui.viewmodel
 import android.app.WallpaperManager
 import android.content.ContentValues
 import android.graphics.Bitmap
-import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.lifecycle.viewModelScope
@@ -476,19 +475,15 @@ fun ChatLocalViewModel.exportBitmapToDeviceGallery(
                 val values = ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, "ChatLocal_${System.currentTimeMillis()}.${format.ext}")
                     put(MediaStore.Images.Media.MIME_TYPE, format.mimeType)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/ChatLocal")
-                        put(MediaStore.Images.Media.IS_PENDING, 1)
-                    }
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/ChatLocal")
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
                 }
                 val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                     ?: error("No se pudo crear el archivo en Galería")
                 resolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("No se pudo escribir la imagen")
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    values.clear()
-                    values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                    resolver.update(uri, values, null, null)
-                }
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
                 bytes.size
             }
         }
