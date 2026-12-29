@@ -12,8 +12,8 @@ android {
   compileSdk { version = release(37) { minorApiLevel = 0 } }
 
   defaultConfig {
-        applicationId = "com.aistudio.chatlocal.uzlfvu"
-    minSdk = 24
+    applicationId = "com.aistudio.chatlocal.uzlfvu"
+    minSdk = 29
     targetSdk = 37
     versionCode = 85
     versionName = "8.12"
@@ -57,9 +57,8 @@ android {
     debug {
       signingConfig = signingConfigs.getByName("debugConfig")
       isDebuggable = true
-      isMinifyEnabled = true
-      isShrinkResources = true
-      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      isMinifyEnabled = false
+      isShrinkResources = false
     }
   }
   compileOptions {
