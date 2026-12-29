@@ -11,6 +11,8 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Build
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlin.math.ceil
@@ -99,7 +101,7 @@ object ImageEditCodec {
         val scaled = if (scaledW == source.width && scaledH == source.height) {
             source
         } else {
-            Bitmap.createScaledBitmap(source, scaledW, scaledH, true)
+            source.scale(scaledW, scaledH)
         }
         val x = ((scaledW - tw) / 2).coerceAtLeast(0)
         val y = ((scaledH - th) / 2).coerceAtLeast(0)
@@ -116,7 +118,7 @@ object ImageEditCodec {
 
     fun upscaleBilinear(source: Bitmap, factor: Int = 2): Bitmap {
         val safeFactor = factor.coerceIn(1, 3)
-        return Bitmap.createScaledBitmap(source, source.width * safeFactor, source.height * safeFactor, true)
+        return source.scale(source.width * safeFactor, source.height * safeFactor)
     }
 
     fun applyQuickAdjustments(
@@ -156,7 +158,7 @@ object ImageEditCodec {
         )
         satMatrix.postConcat(bcMatrix)
 
-        val adjusted = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+        val adjusted = createBitmap(source.width, source.height)
         val canvas = Canvas(adjusted)
         val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = ColorMatrixColorFilter(satMatrix) }
         canvas.drawBitmap(source, 0f, 0f, paint)
@@ -184,7 +186,7 @@ object ImageEditCodec {
     private fun applyUnsharpSimple(src: Bitmap, amount: Float): Bitmap {
         val w = src.width
         val h = src.height
-        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val out = createBitmap(w, h)
         val k = amount.coerceIn(0f, 1f) * 0.65f
 
         // Bandas de 128 filas (cada banda necesita 1 fila arriba y 1 abajo para vecinos)
@@ -267,7 +269,7 @@ object ImageEditCodec {
         val totalW = pad + cols * (safeTile + pad)
         val totalH = headerH + pad + rows * (safeTile + labelH + pad)
         // RGB_565: ~50% menos RAM que ARGB_8888. La hoja es opaca (fondo sólido).
-        val out = Bitmap.createBitmap(totalW, totalH, Bitmap.Config.RGB_565)
+        val out = createBitmap(totalW, totalH, Bitmap.Config.RGB_565)
         val canvas = Canvas(out)
         canvas.drawColor(Color.rgb(18, 18, 22))
 
