@@ -79,7 +79,7 @@ private val agentEmojis = listOf("", "🤖", "🔎", "💻", "✅", "🎨", "�
 
 // Memoizado a nivel de archivo: evita crear un SimpleDateFormat por composición.
 private val reminderDateFormatter: SimpleDateFormat
-    get() = SimpleDateFormat("EEEE d 'de' MMMM, HH:mm", Locale("es"))
+    get() = SimpleDateFormat("EEEE d 'de' MMMM, HH:mm", Locale.forLanguageTag("es"))
 
 // Límite blando de instrucciones para evitar textos gigantes en RAM/estado.
 private const val MAX_INSTRUCTIONS_CHARS = 8000
