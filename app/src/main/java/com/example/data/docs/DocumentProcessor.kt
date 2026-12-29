@@ -2,23 +2,23 @@ package com.example.data.docs
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.ImageDecoder
-import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.pdf.PdfRenderer
-import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
 import android.os.FileUtils
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import android.text.Html
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.get
+import androidx.core.graphics.scale
 import com.example.data.model.DocumentInfo
 import com.example.data.model.PdfImportMode
 import com.example.data.model.Skill
@@ -156,8 +156,7 @@ class DocumentProcessor(private val context: Context) {
             }
             if (file.length() > 400_000L && maxOf(bitmap.width, bitmap.height) > 1024) {
                 val scale = 1024f / maxOf(bitmap.width, bitmap.height)
-                val smaller = Bitmap.createScaledBitmap(
-                    bitmap,
+                val smaller = bitmap.scale(
                     (bitmap.width * scale).toInt().coerceAtLeast(1),
                     (bitmap.height * scale).toInt().coerceAtLeast(1),
                     true,
@@ -177,73 +176,17 @@ class DocumentProcessor(private val context: Context) {
     }
 
     private fun decodeScaledBitmap(uri: Uri, maxDimension: Int): Bitmap {
-        val raw = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
-                val maxSide = maxOf(info.size.width, info.size.height)
-                if (maxSide > maxDimension) {
-                    val scale = maxDimension.toFloat() / maxSide
-                    decoder.setTargetSize(
-                        (info.size.width * scale).toInt().coerceAtLeast(1),
-                        (info.size.height * scale).toInt().coerceAtLeast(1),
-                    )
-                }
-                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                decoder.isMutableRequired = false
+        val raw = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
+            val maxSide = maxOf(info.size.width, info.size.height)
+            if (maxSide > maxDimension) {
+                val scale = maxDimension.toFloat() / maxSide
+                decoder.setTargetSize(
+                    (info.size.width * scale).toInt().coerceAtLeast(1),
+                    (info.size.height * scale).toInt().coerceAtLeast(1),
+                )
             }
-        } else {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, bounds)
-            }
-            var sampleSize = 1
-            val maxRaw = maxOf(bounds.outWidth, bounds.outHeight)
-            while (maxRaw / (sampleSize * 2) >= maxDimension) {
-                sampleSize *= 2
-            }
-            val decodeOpts = BitmapFactory.Options().apply {
-                inSampleSize = sampleSize
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-                inMutable = false
-            }
-            val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, decodeOpts)
-            } ?: error("No se pudo decodificar la imagen")
-
-            val orientation = runCatching {
-                context.contentResolver.openInputStream(uri)?.use { stream ->
-                    ExifInterface(stream).getAttributeInt(
-                        ExifInterface.TAG_ORIENTATION,
-                        ExifInterface.ORIENTATION_NORMAL,
-                    )
-                } ?: ExifInterface.ORIENTATION_NORMAL
-            }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
-
-            val matrix = Matrix()
-            when (orientation) {
-                ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
-                ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
-                ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
-                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
-                ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
-                ExifInterface.ORIENTATION_TRANSPOSE -> {
-                    matrix.postRotate(90f); matrix.postScale(-1f, 1f)
-                }
-                ExifInterface.ORIENTATION_TRANSVERSE -> {
-                    matrix.postRotate(270f); matrix.postScale(-1f, 1f)
-                }
-            }
-            val maxDecoded = maxOf(decoded.width, decoded.height)
-            if (maxDecoded > maxDimension) {
-                val scale = maxDimension.toFloat() / maxDecoded
-                matrix.postScale(scale, scale)
-            }
-            if (matrix.isIdentity) {
-                decoded
-            } else {
-                val transformed = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
-                if (transformed !== decoded) decoded.recycle()
-                transformed
-            }
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            decoder.isMutableRequired = false
         }
         return if (raw.config != Bitmap.Config.ARGB_8888) {
             raw.copy(Bitmap.Config.ARGB_8888, false).also {
@@ -338,11 +281,7 @@ class DocumentProcessor(private val context: Context) {
         try {
             val copiedBytes = context.contentResolver.openInputStream(uri)?.use { input ->
                 tempPdf.outputStream().use { output ->
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        FileUtils.copy(input, output)
-                    } else {
-                        input.copyTo(output)
-                    }
+                    FileUtils.copy(input, output)
                 }
             } ?: error("No se pudo abrir el PDF")
             val effectiveSize = if (sizeBytes > 0L) sizeBytes else copiedBytes
@@ -444,7 +383,7 @@ class DocumentProcessor(private val context: Context) {
                                     val targetW = (page.width * scale).toInt().coerceIn(600, 1600)
                                     val targetH = (page.height * scale).toInt().coerceIn(400, 2600)
                                     val bmp = pageBmp?.takeIf { it.width == targetW && it.height == targetH }
-                                        ?: Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888).also {
+                                        ?: createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888).also {
                                             pageBmp?.recycle()
                                             pageBmp = it
                                         }
@@ -469,10 +408,9 @@ class DocumentProcessor(private val context: Context) {
 
                                         if (mode == PdfImportMode.TEXT_AND_FIGURES) {
                                             // Reutiliza rowPixelsBuf si ya fue creado y tiene el tamaño correcto
-                                            if (rowPixelsBuf == null || rowPixelsBuf!!.size < bmp.width) {
-                                                rowPixelsBuf = IntArray(bmp.width)
-                                            }
-                                            val rects = detectFigureRegions(bmp, textBoxes, rowPixelsBuf!!)
+                                            val buf = rowPixelsBuf?.takeIf { it.size >= bmp.width }
+                                                ?: IntArray(bmp.width).also { rowPixelsBuf = it }
+                                            val rects = detectFigureRegions(bmp, textBoxes, buf)
                                             rects.forEachIndexed { idx, rect ->
                                                 currentCoroutineContext().ensureActive()
                                                 val caption = findCaptionForRegion(rect, textBlocks)
@@ -833,7 +771,7 @@ class DocumentProcessor(private val context: Context) {
                 val ratio = 800f / maxSide
                 val nw = (cw * ratio).toInt().coerceAtLeast(1)
                 val nh = (ch * ratio).toInt().coerceAtLeast(1)
-                scaled = Bitmap.createScaledBitmap(cropped, nw, nh, true)
+                scaled = cropped.scale(nw, nh, true)
             }
             finalBitmap = if (isLowSaturation(scaled)) toGrayscale(scaled) else scaled
             val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -864,7 +802,7 @@ class DocumentProcessor(private val context: Context) {
         while (y < h) {
             var x = 0
             while (x < w) {
-                val px = bitmap.getPixel(x, y)
+                val px = bitmap[x, y]
                 val r = (px shr 16) and 0xFF
                 val g = (px shr 8) and 0xFF
                 val b = px and 0xFF
@@ -879,7 +817,7 @@ class DocumentProcessor(private val context: Context) {
     }
 
     private fun toGrayscale(source: Bitmap): Bitmap {
-        val out = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+        val out = createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         val paint = Paint().apply {
             colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
@@ -909,7 +847,7 @@ class DocumentProcessor(private val context: Context) {
                         renderer.openPage(pageIdx).use { page ->
                             val width = 1480
                             val height = (width.toLong() * page.height / max(page.width, 1)).toInt().coerceIn(1, 2600)
-                            val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                            val bmp = createBitmap(width, height, Bitmap.Config.ARGB_8888)
                             try {
                                 bmp.eraseColor(Color.WHITE)
                                 page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
