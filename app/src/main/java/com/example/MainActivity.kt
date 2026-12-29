@@ -1,6 +1,5 @@
 package com.example
 
-import androidx.core.content.edit
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
@@ -91,6 +90,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.content.ComponentCallbacks2
 import androidx.core.content.FileProvider
+import androidx.core.content.edit
 import coil.Coil
 import coil.ImageLoader
 import coil.memory.MemoryCache
@@ -552,16 +552,15 @@ override fun onDestroy() {
                 viewModel.openNotes()
             }
             "atajo.quiz" -> {
-    intent.action = Intent.ACTION_MAIN
-    runCatching { getSystemService(ShortcutManager::class.java)?.reportShortcutUsed("quiz") }
-    viewModel.selectTab(MainTab.TOOLS)
-}
-"atajo.nuevo" -> {
-    intent.action = Intent.ACTION_MAIN
-    runCatching { getSystemService(ShortcutManager::class.java)?.reportShortcutUsed("nuevo") }
-    viewModel.uiState.value.contacts.firstOrNull { !it.isGroup }?.let { viewModel.openChat(it) }
-}
-        }
+                intent.action = Intent.ACTION_MAIN
+                runCatching { getSystemService(ShortcutManager::class.java)?.reportShortcutUsed("quiz") }
+                viewModel.selectTab(MainTab.TOOLS)
+            }
+            "atajo.nuevo" -> {
+                intent.action = Intent.ACTION_MAIN
+                runCatching { getSystemService(ShortcutManager::class.java)?.reportShortcutUsed("nuevo") }
+                viewModel.uiState.value.contacts.firstOrNull { !it.isGroup }?.let { viewModel.openChat(it) }
+            }
             "atajo.estudio" -> {
                 intent.action = Intent.ACTION_MAIN
                 viewModel.openImageStudio()
@@ -597,33 +596,33 @@ override fun onDestroy() {
     }
 }
 
-   private fun postCompletionNotification(contactName: String, success: Boolean, stopped: Boolean) {
-    val manager = getSystemService(NotificationManager::class.java) ?: return
-    manager.createNotificationChannel(
-        NotificationChannel("r", "Respuestas", NotificationManager.IMPORTANCE_DEFAULT),
-    )
-    val openPending = PendingIntent.getActivity(
-        this,
-        10,
-        Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-        PendingIntent.FLAG_IMMUTABLE,
-    )
-    val builder = Notification.Builder(this, "r")
-    val msg = when {
-        !success -> "Hubo un error"
-        stopped -> "Respuesta detenida"
-        else -> "Respuesta lista"
+    private fun postCompletionNotification(contactName: String, success: Boolean, stopped: Boolean) {
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        manager.createNotificationChannel(
+            NotificationChannel("r", "Respuestas", NotificationManager.IMPORTANCE_DEFAULT),
+        )
+        val openPending = PendingIntent.getActivity(
+            this,
+            10,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+        val builder = Notification.Builder(this, "r")
+        val msg = when {
+            !success -> "Hubo un error"
+            stopped -> "Respuesta detenida"
+            else -> "Respuesta lista"
+        }
+        manager.notify(
+            1,
+            builder.setSmallIcon(android.R.drawable.stat_notify_chat)
+                .setContentTitle(contactName)
+                .setContentText(msg)
+                .setContentIntent(openPending)
+                .setAutoCancel(true)
+                .build(),
+        )
     }
-    manager.notify(
-        1,
-        builder.setSmallIcon(android.R.drawable.stat_notify_chat)
-            .setContentTitle(contactName)
-            .setContentText(msg)
-            .setContentIntent(openPending)
-            .setAutoCancel(true)
-            .build(),
-    )
-} 
 }
 
 private data class NavDest(
@@ -714,10 +713,10 @@ private fun ChatLocalRootApp(
                         FloatingActionButton(
                             onClick = {
                                 when (state.activeTab) {
-    MainTab.CHATS -> showAgentEditor = true to null
-    MainTab.GROUPS -> showNewGroup = true
-    MainTab.LIBRARY -> showLibraryAddSheet = true
-}
+                                    MainTab.CHATS -> showAgentEditor = true to null
+                                    MainTab.GROUPS -> showNewGroup = true
+                                    MainTab.LIBRARY -> showLibraryAddSheet = true
+                                }
                             },
                             containerColor = extra.accent,
                             contentColor = extra.onAccent,
@@ -850,19 +849,16 @@ private fun ChatLocalRootApp(
                                 .background(extra.border),
                         )
                         Box(modifier = Modifier.weight(0.62f).fillMaxHeight()) {
-                            val chat = state.openContact
                             ChatScreen(
-    contact = state.openContact,
-    state = state,
-    viewModel = viewModel,
-    showBackButton = false,
-    onPickPhoto = onPickPhoto,
-    onTakePhoto = onTakePhoto,
-    onPickDocument = onPickDocument,
-    onRequestVoice = onRequestVoice,
-)
-```[cite: 25]
-                            }
+                                contact = state.openContact,
+                                state = state,
+                                viewModel = viewModel,
+                                showBackButton = false,
+                                onPickPhoto = onPickPhoto,
+                                onTakePhoto = onTakePhoto,
+                                onPickDocument = onPickDocument,
+                                onRequestVoice = onRequestVoice,
+                            )
                         }
                     }
                 }
