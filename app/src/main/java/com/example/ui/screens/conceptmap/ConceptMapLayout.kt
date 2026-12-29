@@ -12,6 +12,8 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import androidx.compose.runtime.Immutable
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withTranslation
 import com.example.data.model.ConceptEdge
 import com.example.data.model.ConceptMapData
 import com.example.data.model.ConceptNode
@@ -335,7 +337,7 @@ fun renderConceptMapToWebp(
 
     // RGB_565: ~50% menos RAM que ARGB_8888. La imagen es opaca (pintamos el fondo
     // primero), así que no necesitamos canal alfa.
-    val bitmap = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.RGB_565)
+    val bitmap = createBitmap(bmpW, bmpH, Bitmap.Config.RGB_565)
     try {
         val canvas = Canvas(bitmap)
         canvas.drawColor(bgColor)
@@ -474,10 +476,9 @@ fun renderConceptMapToWebp(
                 .setAlignment(Layout.Alignment.ALIGN_CENTER)
                 .setMaxLines(2)
                 .build()
-            canvas.save()
-            canvas.translate(pn.left + padH, pn.centerY - sl.height / 2f)
-            sl.draw(canvas)
-            canvas.restore()
+            canvas.withTranslation(pn.left + padH, pn.centerY - sl.height / 2f) {
+                sl.draw(this)
+            }
         }
 
         canvas.restore()
