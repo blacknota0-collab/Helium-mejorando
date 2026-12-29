@@ -11,6 +11,8 @@ import android.os.PowerManager
 import android.os.StrictMode
 import android.util.Log
 import android.view.Choreographer
+import androidx.annotation.RequiresApi
+import androidx.core.content.edit
 import com.example.BuildConfig
 import java.io.File
 
@@ -66,14 +68,10 @@ object RuntimeDiagnostics {
         context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
     }.getOrDefault(false)
 
-    /** Returns true when Android/One UI restricts this app from running background work (API 28+). */
-    fun isBackgroundRestricted(context: Context): Boolean =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            runCatching { context.getSystemService(ActivityManager::class.java)?.isBackgroundRestricted == true }
-                .getOrDefault(false)
-        } else {
-            false
-        }
+    /** Returns true when Android/One UI restricts this app from running background work. */
+    fun isBackgroundRestricted(context: Context): Boolean = runCatching {
+        context.getSystemService(ActivityManager::class.java)?.isBackgroundRestricted == true
+    }.getOrDefault(false)
 
     /**
      * Debug-only Choreographer frame monitor that logs dropped frames (> [thresholdMs])
@@ -117,7 +115,7 @@ object RuntimeDiagnostics {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val lastSeenTs = prefs.getLong(KEY_LAST_EXIT_TS, 0L)
             if (latest.timestamp <= lastSeenTs) return null
-            prefs.edit().putLong(KEY_LAST_EXIT_TS, latest.timestamp).apply()
+            prefs.edit { putLong(KEY_LAST_EXIT_TS, latest.timestamp) }
 
             val summary = formatExitInfo(latest)
             if (summary.isLowMemory) {
@@ -212,13 +210,9 @@ object RuntimeDiagnostics {
         val pm = context.packageManager
         val hasLevel = pm.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_LEVEL)
         val hasCompute = pm.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_COMPUTE)
-        val version = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            pm.systemAvailableFeatures
-                .firstOrNull { it.name == PackageManager.FEATURE_VULKAN_HARDWARE_VERSION }
-                ?.version
-        } else {
-            null
-        }
+        val version = pm.systemAvailableFeatures
+            .firstOrNull { it.name == PackageManager.FEATURE_VULKAN_HARDWARE_VERSION }
+            ?.version
         if (!hasLevel && version == null) return@runCatching "No disponible"
         val verText = version?.let { v ->
             val major = v ushr 22
@@ -243,14 +237,11 @@ object RuntimeDiagnostics {
         else -> "Estándar ($bucket)"
     }
 
-    /** Reads the current App Standby bucket (API 28+). */
-    fun getAppStandbyBucketLabel(context: Context): String {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return ""
-        return runCatching {
-            val usm = context.getSystemService(UsageStatsManager::class.java) ?: return ""
-            classifyStandbyBucket(usm.appStandbyBucket)
-        }.getOrDefault("")
-    }
+    /** Reads the current App Standby bucket. */
+    fun getAppStandbyBucketLabel(context: Context): String = runCatching {
+        val usm = context.getSystemService(UsageStatsManager::class.java) ?: return@runCatching ""
+        classifyStandbyBucket(usm.appStandbyBucket)
+    }.getOrDefault("")
 
     /** Reads cold/warm startup time to first frame via ApplicationStartInfo (Android 15+). */
     fun getLastStartupDurationMs(context: Context): Long? {
@@ -265,6 +256,7 @@ object RuntimeDiagnostics {
         }.getOrNull()
     }
 
+    @RequiresApi(Build.VERSION_CODES.R)
     private fun formatExitInfo(info: ApplicationExitInfo): ExitSummary {
         val (label, isLowMem) = classifyExitReason(info.reason)
         return ExitSummary(
