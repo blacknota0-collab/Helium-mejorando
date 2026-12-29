@@ -1,6 +1,7 @@
 package com.example.data.util
 
 import android.app.Activity
+import android.app.KeyguardManager
 import android.content.Context
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
@@ -8,15 +9,16 @@ import android.os.Build
 import android.os.CancellationSignal
 
 /**
- * Zero-dependency wrapper around native Android `BiometricPrompt` (API 28+).
+ * Zero-dependency wrapper around native Android `BiometricPrompt` (API 29+ with device credential).
  * On Galaxy S24 Ultra / Android 11+, triggers the ultrasonic fingerprint sensor
  * with automatic fallback to device PIN/pattern/password (`DEVICE_CREDENTIAL`).
+ * On API 28 and below, returns `false` so callers fall back to `KeyguardManager`.
  */
 object BiometricAuthHelper {
 
-    /** Returns true when native BiometricPrompt can authenticate on this device. */
+    /** Returns true when native BiometricPrompt can authenticate with biometrics or device credential. */
     fun canUseNativeBiometricPrompt(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             runCatching {
                 val bm = context.getSystemService(BiometricManager::class.java) ?: return false
@@ -25,7 +27,10 @@ object BiometricAuthHelper {
                 bm.canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
             }.getOrDefault(false)
         } else {
-            true
+            runCatching {
+                val km = context.getSystemService(KeyguardManager::class.java)
+                km?.isDeviceSecure == true
+            }.getOrDefault(false)
         }
     }
 
@@ -40,7 +45,7 @@ object BiometricAuthHelper {
         onSuccess: () -> Unit,
         onError: (String) -> Unit = {},
     ): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
         if (!canUseNativeBiometricPrompt(activity)) return false
         return runCatching {
             val builder = BiometricPrompt.Builder(activity)
@@ -51,7 +56,7 @@ object BiometricAuthHelper {
                     BiometricManager.Authenticators.BIOMETRIC_STRONG or
                         BiometricManager.Authenticators.DEVICE_CREDENTIAL,
                 )
-            } else {
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 @Suppress("DEPRECATION")
                 builder.setDeviceCredentialAllowed(true)
             }
