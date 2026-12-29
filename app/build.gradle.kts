@@ -97,6 +97,10 @@ android {
     includeInApk = false
     includeInBundle = true
   }
+  lint {
+    // La app solo empaqueta librerías nativas arm64-v8a (Local Dream + QNN V75)
+    disable += "ChromeOsAbiSupport"
+  }
 }
 
 // Configure the Secrets Gradle Plugin to use .env and .env.example files
@@ -153,8 +157,8 @@ dependencies {
   // implementation(libs.retrofit)
 
   // On-device AI & unbundled Play Services OCR (native PdfRenderer replaces PDFBox)
-  implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.2")
-  implementation("com.google.ai.edge.litertlm:litertlm-android:latest.release")
+  implementation(libs.play.services.mlkit.text.recognition)
+  implementation(libs.litertlm.android)
 
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
