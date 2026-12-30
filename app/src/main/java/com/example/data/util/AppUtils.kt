@@ -63,19 +63,14 @@ object AppUtils {
     }
 
     fun formatBytes(bytes: Long): String {
-        val safe = bytes.coerceAtLeast(0L)
-        if (safe >= 1_073_741_824L) {
-            return appendDecimals(safe / 1_073_741_824.0, 2) + " GB"
+        if (bytes >= 1_073_741_824L) {
+            return appendDecimals(bytes / 1_073_741_824f, 2) + " GB"
         }
-        if (safe >= 1_048_576L) {
-            val mbTenths = kotlin.math.round((safe / 1_048_576.0) * 10.0).toLong()
-            if (mbTenths >= 10_240L) {
-                return appendDecimals(safe / 1_073_741_824.0, 2) + " GB"
-            }
-            return "${mbTenths / 10L}.${mbTenths % 10L} MB"
+        if (bytes >= 1_048_576L) {
+            return appendDecimals(bytes / 1_048_576f, 1) + " MB"
         }
-        if (safe >= 1024L) return "${safe / 1024L} KB"
-        return "$safe B"
+        if (bytes >= 1024L) return "${bytes / 1024L} KB"
+        return "$bytes B"
     }
 
     /** Formats a timestamp relative to now using native Android `DateUtils`. */
@@ -96,10 +91,10 @@ object AppUtils {
         return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: fallback
     }
 
-    /** Formatea un double con N decimales sin String.format (evita allocs de Formatter). */
-    private fun appendDecimals(value: Double, decimals: Int): String {
+    /** Formatea un float con N decimales sin String.format (evita allocs de Formatter). */
+    private fun appendDecimals(value: Float, decimals: Int): String {
         val factor = if (decimals == 2) 100 else 10
-        val scaled = kotlin.math.round(value * factor).toLong()
+        val scaled = (value * factor + 0.5f).toLong()
         val intPart = scaled / factor
         val fracPart = kotlin.math.abs(scaled % factor)
         return when (decimals) {
@@ -130,14 +125,14 @@ object AppUtils {
     /** Escapes HTML special characters using native `TextUtils.htmlEncode`. */
     fun escapeHtml(text: String): String = text.htmlEncode()
 
-    /** Formats large numbers compactly (e.g. "1.2 K") using ICU `CompactDecimalFormat` (minSdk 29 >= API 24). */
+    /** Formats large numbers compactly (e.g. "1.2 K") using ICU `CompactDecimalFormat`. */
     fun formatCompactNumber(value: Number): String = runCatching {
         android.icu.text.CompactDecimalFormat
             .getInstance(java.util.Locale.getDefault(), android.icu.text.CompactDecimalFormat.CompactStyle.SHORT)
             .format(value)
     }.getOrElse { value.toString() }
 
-    /** Joins list items according to device locale using ICU `ListFormatter` (minSdk 29 >= API 26). */
+    /** Joins list items according to device locale using ICU `ListFormatter` (API 26+). */
     fun formatLocalizedList(items: List<String>): String {
         if (items.isEmpty()) return ""
         if (items.size == 1) return items[0]

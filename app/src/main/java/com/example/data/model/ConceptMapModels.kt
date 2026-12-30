@@ -2,7 +2,6 @@ package com.example.data.model
 
 import androidx.compose.runtime.Immutable
 import java.text.Normalizer
-import java.util.Locale
 import kotlin.math.abs
 
 enum class ConceptMapMode(
@@ -168,7 +167,7 @@ data class ConceptMapData(
         val sb = StringBuilder(nodes.size * 40 + 64)
         sb.append("# ").append(title).append('\n')
         sb.append("_Modo: ").append(mode.label).append(" · Temp ")
-            .append("%.2f".format(Locale.US, temperature)).append(" · ")
+            .append("%.2f".format(temperature)).append(" · ")
             .append(nodes.size).append(" conceptos_\n\n")
 
         val nodeById = HashMap<String, ConceptNode>(nodes.size * 2)
@@ -256,7 +255,7 @@ object ConceptMapParser {
 
     // Regex precompiladas para cleanLabel / cleanLink / normalizeKey (antes se creaban en cada llamada)
     private val rxBoldMarkers = Regex("""\*\*|__|`|~~""")
-    private val rxLeadingJunk = Regex("""^(?:\s*\d+[.)]\s+|\s*[•*>#\[]\s*|\s*-(?!\d)\s*)+""")
+    private val rxLeadingJunk = Regex("""^[\s•\-*>#\d.)\[]+""")
     private val rxTrailingJunk = Regex("""[\]\s:;,]+$""")
     private val rxWhitespace = Regex("""\s+""")
     private val rxLinkJunk = Regex("""["'|*`]""")
@@ -347,22 +346,22 @@ Reglas:
     private object SplitCache {
         private const val MAX_ENTRIES = 40
         private const val MAX_TOTAL_CHARS = 200_000
-
-        data class CacheEntry(val value: SplitConceptMapReply?)
-
-        private val map = object : LinkedHashMap<String, CacheEntry>(48, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CacheEntry>?): Boolean {
+        private val map = object : LinkedHashMap<String, SplitConceptMapReply?>(48, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SplitConceptMapReply?>?): Boolean {
                 if (size > MAX_ENTRIES) return true
                 var total = 0
                 for (k in keys) total += k.length
                 return total > MAX_TOTAL_CHARS
             }
         }
-
-        fun get(key: String): CacheEntry? = synchronized(map) { map[key] }
-
+        fun get(key: String): SplitConceptMapReply? {
+            synchronized(map) {
+                if (map.containsKey(key)) return map[key]
+            }
+            return null
+        }
         fun put(key: String, value: SplitConceptMapReply?) {
-            synchronized(map) { map[key] = CacheEntry(value) }
+            synchronized(map) { map[key] = value }
         }
     }
 
@@ -370,12 +369,12 @@ Reglas:
         rawOutput: String,
         fallbackTitle: String = "Mapa conceptual",
     ): SplitConceptMapReply? {
-        // Si el rawOutput es muy grande (>8 KB), evitar cachearlo: solo parsear
+        // Si el rawOutput es enorme (>200KB), evitar cachearlo: solo parsear
         if (rawOutput.length > MAX_RAW_CACHE_CHARS) {
             return parseChatReply(rawOutput, fallbackTitle)
         }
         val key = fallbackTitle + "\u0000" + rawOutput
-        SplitCache.get(key)?.let { return it.value }
+        SplitCache.get(key)?.let { return it }
         val result = parseChatReply(rawOutput, fallbackTitle)
         SplitCache.put(key, result)
         return result
@@ -484,6 +483,9 @@ Reglas:
         val m = pipeRowRegex.matchEntire(trimmed) ?: return false
         val id = m.groupValues[1].trim().lowercase()
         if (id == "id") return false
+        var allPunct = true
+        for (c in id) if (c != '-' && c != ':') { allPunct = false; break }
+        if (allPunct) return false
         val label = cleanLabel(m.groupValues[4])
         if (label.isBlank()) return false
         var labelPunct = true
@@ -859,6 +861,7 @@ Reglas:
                 ),
             )
         }
+        var extras = 0
         for (id in labelById.keys) {
             if (id !in levelById) {
                 levelById[id] = 1
@@ -867,6 +870,7 @@ Reglas:
                 combinedEdges.add(
                     ConceptEdge(fromId = rootId, toId = id, label = "", isCrossLink = false),
                 )
+                extras++
             }
         }
 

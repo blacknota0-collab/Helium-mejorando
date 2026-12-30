@@ -62,28 +62,10 @@ object CacheCleaner {
         }.getOrDefault(0L)
     }
 
-    private fun isImageTempDirName(name: String): Boolean =
-        name.startsWith("img_") ||
-            name.startsWith("sd_") ||
-            name.contains("preview", ignoreCase = true) ||
-            name.contains("thumb", ignoreCase = true)
-
-    private fun isInsideImageTempDir(file: File, cacheDir: File): Boolean {
-        val rootPath = cacheDir.toPath().toAbsolutePath().normalize()
-        var current = file.parentFile
-        while (current != null) {
-            val curPath = current.toPath().toAbsolutePath().normalize()
-            if (curPath == rootPath || !curPath.startsWith(rootPath)) return false
-            if (isImageTempDirName(current.name)) return true
-            current = current.parentFile
-        }
-        return false
-    }
-
     /**
      * Synchronous sweep useful for explicit cleanup calls and unit tests.
      * Deletes known ephemeral cache files older than 6h and stale Image Studio
-     * preview/temp files older than 7 days, without wiping unrelated library subcaches.
+     * preview/temp files older than 7 days.
      */
     fun sweepNow(cacheDir: File, nowMs: Long = System.currentTimeMillis()): Int {
         if (!cacheDir.exists() || !cacheDir.isDirectory) return 0
@@ -91,21 +73,28 @@ object CacheCleaner {
         val imageLimit = nowMs - STALE_IMAGE_CACHE_MAX_AGE_MS
         var deleted = 0
 
-        cacheDir.walkTopDown()
-            .onFail { _, _ -> }
-            .forEach { file ->
-                if (!file.isFile) return@forEach
-                val name = file.name
-                val modified = file.lastModified()
+        cacheDir.listFiles()?.forEach { entry ->
+            if (entry.isDirectory) {
+                val isImageTempDir = entry.name.startsWith("img_") ||
+                    entry.name.startsWith("sd_") ||
+                    entry.name.contains("preview", ignoreCase = true) ||
+                    entry.name.contains("thumb", ignoreCase = true)
+                val limit = if (isImageTempDir) imageLimit else tempLimit
+                entry.listFiles()?.forEach { nested ->
+                    if (nested.isFile && nested.lastModified() < limit && nested.delete()) {
+                        deleted++
+                    }
+                }
+            } else if (entry.isFile) {
+                val name = entry.name
+                val modified = entry.lastModified()
                 val matchesTemp = tempPrefixes.any { name.startsWith(it) }
                 val matchesImage = imageCachePrefixes.any { name.startsWith(it) }
-                val inImageDir = isInsideImageTempDir(file, cacheDir)
-                val shouldDelete = (matchesTemp && modified < tempLimit) ||
-                    ((matchesImage || inImageDir) && modified < imageLimit)
-                if (shouldDelete && file.delete()) {
-                    deleted++
+                if ((matchesTemp && modified < tempLimit) || (matchesImage && modified < imageLimit)) {
+                    if (entry.delete()) deleted++
                 }
             }
+        }
         return deleted
     }
 
@@ -114,18 +103,23 @@ object CacheCleaner {
         if (!cacheDir.exists() || !cacheDir.isDirectory || targetMaxBytes <= 0L) return 0
         val allCandidates = mutableListOf<File>()
         var totalBytes = 0L
-        cacheDir.walkTopDown()
-            .onFail { _, _ -> }
-            .forEach { f ->
-                if (f.isFile) {
-                    totalBytes += f.length()
-                    val name = f.name
-                    val isKnownTemp = tempPrefixes.any { name.startsWith(it) } ||
-                        imageCachePrefixes.any { name.startsWith(it) } ||
-                        isInsideImageTempDir(f, cacheDir)
-                    if (isKnownTemp) allCandidates.add(f)
-                }
+        cacheDir.walkTopDown().forEach { f ->
+            if (f.isFile) {
+                totalBytes += f.length()
+                val name = f.name
+                val isKnownTemp = tempPrefixes.any { name.startsWith(it) } ||
+                    imageCachePrefixes.any { name.startsWith(it) } ||
+                    f.parentFile?.let { p ->
+                        p != cacheDir && (
+                            p.name.startsWith("img_") ||
+                                p.name.startsWith("sd_") ||
+                                p.name.contains("preview", ignoreCase = true) ||
+                                p.name.contains("thumb", ignoreCase = true)
+                            )
+                    } == true
+                if (isKnownTemp) allCandidates.add(f)
             }
+        }
         if (totalBytes <= targetMaxBytes) return 0
         allCandidates.sortBy { it.lastModified() }
         var removed = 0

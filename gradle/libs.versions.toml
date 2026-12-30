@@ -41,7 +41,7 @@ googleServices = "4.5.0"
 credentials = "1.5.0"
 googleid = "1.1.1"
 playServicesMlkitTextRecognition = "19.0.2"
-# Reemplazar por la versión exacta resuelta por Gradle (ej. "0.1.0") para builds reproducibles
+# Reemplazar "latest.release" por la versión exacta resuelta por Gradle para builds reproducibles
 litertlmAndroid = "latest.release"
 
 

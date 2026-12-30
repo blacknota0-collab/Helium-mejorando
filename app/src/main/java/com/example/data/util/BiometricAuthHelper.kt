@@ -9,36 +9,33 @@ import android.os.Build
 import android.os.CancellationSignal
 
 /**
- * Zero-dependency wrapper around native Android `BiometricPrompt` (project `minSdk = 29`).
+ * Zero-dependency wrapper around native Android `BiometricPrompt` (API 29+ with device credential).
  * On Galaxy S24 Ultra / Android 11+, triggers the ultrasonic fingerprint sensor
  * with automatic fallback to device PIN/pattern/password (`DEVICE_CREDENTIAL`).
- * Guards API `< 29` to return `false` cleanly so callers fall back to `KeyguardManager`.
+ * On API 28 and below, returns `false` so callers fall back to `KeyguardManager`.
  */
 object BiometricAuthHelper {
 
     /** Returns true when native BiometricPrompt can authenticate with biometrics or device credential. */
     fun canUseNativeBiometricPrompt(context: Context): Boolean {
-        return when {
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> runCatching {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
                 val bm = context.getSystemService(BiometricManager::class.java) ?: return false
                 val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
                     BiometricManager.Authenticators.DEVICE_CREDENTIAL
                 bm.canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
             }.getOrDefault(false)
-
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> runCatching {
+        } else {
+            runCatching {
                 val km = context.getSystemService(KeyguardManager::class.java)
                 km?.isDeviceSecure == true
             }.getOrDefault(false)
-
-            else -> false
         }
     }
 
     /**
      * Launches the native biometric prompt. Returns `true` if displayed, or `false`
      * so callers can fall back cleanly to `KeyguardManager.createConfirmDeviceCredentialIntent`.
-     * Callers may pass [cancellationSignal] to dismiss the prompt on lifecycle changes.
      */
     fun promptUnlock(
         activity: Activity,
@@ -46,10 +43,7 @@ object BiometricAuthHelper {
         subtitle: String,
         onSuccess: () -> Unit,
         onError: (String) -> Unit = {},
-        cancellationSignal: CancellationSignal = CancellationSignal(),
     ): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
-        if (activity.isFinishing || activity.isDestroyed) return false
         if (!canUseNativeBiometricPrompt(activity)) return false
         return runCatching {
             val builder = BiometricPrompt.Builder(activity)
@@ -65,8 +59,9 @@ object BiometricAuthHelper {
                 builder.setDeviceCredentialAllowed(true)
             }
             val prompt = builder.build()
+            val signal = CancellationSignal()
             prompt.authenticate(
-                cancellationSignal,
+                signal,
                 activity.mainExecutor,
                 object : BiometricPrompt.AuthenticationCallback() {
                     override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) {

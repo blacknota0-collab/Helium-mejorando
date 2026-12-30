@@ -8,6 +8,7 @@ import com.example.data.image.ImageBatchTools
 import com.example.data.image.ImageEditCodec
 import com.example.data.image.ImageGenerationRequest
 import com.example.data.image.MatrixAxisType
+import com.example.data.image.QueuedImageJob
 import com.example.data.image.ThermalGuard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -73,11 +74,6 @@ fun ChatLocalViewModel.enqueueCurrentStudioBatch(startImmediately: Boolean = tru
         cur.copy(
             imageStudio = cur.imageStudio.copy(
                 pendingQueue = nextQueue,
-                batchTotalCount = if (cur.imageStudio.isGenerating) {
-                    cur.imageStudio.batchCurrentIndex + nextQueue.size
-                } else {
-                    cur.imageStudio.batchTotalCount
-                },
                 pendingParentRecordId = null,
                 errorText = null,
             ),
@@ -144,15 +140,9 @@ fun ChatLocalViewModel.launchXYMatrix(
     if (jobs.isEmpty()) return
 
     _uiState.update { cur ->
-        val nextQueue = cur.imageStudio.pendingQueue + jobs
         cur.copy(
             imageStudio = cur.imageStudio.copy(
-                pendingQueue = nextQueue,
-                batchTotalCount = if (cur.imageStudio.isGenerating) {
-                    cur.imageStudio.batchCurrentIndex + nextQueue.size
-                } else {
-                    cur.imageStudio.batchTotalCount
-                },
+                pendingQueue = cur.imageStudio.pendingQueue + jobs,
                 seedText = lockedSeed.toString(),
                 seedLocked = true,
                 errorText = null,
@@ -167,15 +157,9 @@ fun ChatLocalViewModel.launchXYMatrix(
 
 fun ChatLocalViewModel.removeQueuedImageJob(jobId: String) {
     _uiState.update { cur ->
-        val nextQueue = cur.imageStudio.pendingQueue.filterNot { it.id == jobId }
         cur.copy(
             imageStudio = cur.imageStudio.copy(
-                pendingQueue = nextQueue,
-                batchTotalCount = if (cur.imageStudio.isGenerating) {
-                    cur.imageStudio.batchCurrentIndex + nextQueue.size
-                } else {
-                    cur.imageStudio.batchTotalCount
-                },
+                pendingQueue = cur.imageStudio.pendingQueue.filterNot { it.id == jobId },
             ),
         )
     }
@@ -186,7 +170,6 @@ fun ChatLocalViewModel.clearImageQueue() {
         cur.copy(
             imageStudio = cur.imageStudio.copy(
                 pendingQueue = emptyList(),
-                batchTotalCount = if (cur.imageStudio.isGenerating) cur.imageStudio.batchCurrentIndex else 0,
                 isThermalPaused = false,
             ),
         )
@@ -213,6 +196,7 @@ fun ChatLocalViewModel.processImageQueue() {
     if (startState.isGenerating || startState.isImportingModel) return
     if (startState.pendingQueue.isEmpty()) return
 
+    // Release LLM once so QNN / SD 1.5 gets full RAM headroom for the whole batch
     if (engine.isLoaded) {
         engine.releaseMemory()
         _uiState.update {
@@ -237,7 +221,7 @@ fun ChatLocalViewModel.processImageQueue() {
         val app = getApplication<Application>()
         var processed = 0
         val matrixBuckets = linkedMapOf<String, MutableList<Pair<GeneratedImageRecord, String>>>()
-        val matrixMeta = linkedMapOf<String, Pair<Int, String>>()
+        val matrixMeta = linkedMapOf<String, Pair<Int, String>>() // groupId -> (cols, title)
 
         try {
             startForegroundIndicator(
@@ -250,6 +234,7 @@ fun ChatLocalViewModel.processImageQueue() {
                 val curStudio = _uiState.value.imageStudio
                 val nextJob = curStudio.pendingQueue.firstOrNull() ?: break
 
+                // Check real device thermal status before starting the next image
                 val threshold = _uiState.value.settings.thermalPauseTempC
                 val thermal = ThermalGuard.readSnapshot(app, threshold)
                 _uiState.update { cur -> cur.copy(imageStudio = cur.imageStudio.copy(thermalSnapshot = thermal)) }
@@ -272,11 +257,9 @@ fun ChatLocalViewModel.processImageQueue() {
                     ?: curStudio.models.firstOrNull()
                 if (model == null) {
                     _uiState.update { cur ->
-                        val nextQueue = cur.imageStudio.pendingQueue.drop(1)
                         cur.copy(
                             imageStudio = cur.imageStudio.copy(
-                                pendingQueue = nextQueue,
-                                batchTotalCount = processed + nextQueue.size,
+                                pendingQueue = cur.imageStudio.pendingQueue.drop(1),
                             ),
                         )
                     }
@@ -284,13 +267,13 @@ fun ChatLocalViewModel.processImageQueue() {
                 }
 
                 processed++
-                val remainingQueue = curStudio.pendingQueue.drop(1)
-                val dynamicTotal = processed + remainingQueue.size
+                val remainingCount = curStudio.pendingQueue.size
+                val dynamicTotal = maxOf(totalPlanned, processed + remainingCount - 1)
 
                 _uiState.update { cur ->
                     cur.copy(
                         imageStudio = cur.imageStudio.copy(
-                            pendingQueue = remainingQueue,
+                            pendingQueue = cur.imageStudio.pendingQueue.drop(1),
                             batchCurrentIndex = processed,
                             batchTotalCount = dynamicTotal,
                             progressStep = 0,
@@ -365,6 +348,11 @@ fun ChatLocalViewModel.processImageQueue() {
                 val updatedProfiles = withContext(Dispatchers.IO) {
                     recordModelBenchmark(model.id, out.durationMs, req.steps, record.file.absolutePath)
                 }
+                // OPTIMIZACIÓN: antes se llamaba imageRepo.loadGallery() completo
+                // después de CADA imagen. Con galería de 500 imágenes y lote de 8,
+                // eran 8 loadGallery() completos (escaneo de directorio + metadata).
+                // Ahora actualizamos el estado localmente con listOf(record) + gallery.
+                // Al final del while se hace UN SOLO loadGallery() completo.
                 nextJob.matrixGroupId?.let { gid ->
                     matrixBuckets.getOrPut(gid) { mutableListOf() }.add(record to nextJob.label)
                     matrixMeta[gid] = nextJob.matrixColumns to nextJob.matrixTitle
@@ -382,11 +370,13 @@ fun ChatLocalViewModel.processImageQueue() {
                     )
                 }
 
+                // Short breathing gap between queued images so UI & thermal reading settle cleanly
                 if (_uiState.value.imageStudio.pendingQueue.isNotEmpty()) {
                     delay(400L)
                 }
             }
 
+            // Stitch any completed X-Y Matrix runs into labeled Contact Sheets automatically
             var stitchedCount = 0
             for ((gid, items) in matrixBuckets) {
                 if (items.size >= 2) {
@@ -396,6 +386,7 @@ fun ChatLocalViewModel.processImageQueue() {
                 }
             }
 
+            // UN SOLO loadGallery() completo al final, en vez de N (uno por imagen).
             val finalGallery = withContext(Dispatchers.IO) { imageRepo.loadGallery() }
             _uiState.update { cur ->
                 cur.copy(
@@ -422,7 +413,7 @@ fun ChatLocalViewModel.processImageQueue() {
                     else -> "Imagen creada"
                 },
             )
-        } catch (_: CancellationException) {
+        } catch (e: CancellationException) {
             _uiState.update { cur ->
                 cur.copy(
                     imageStudio = cur.imageStudio.copy(
@@ -465,10 +456,13 @@ private suspend fun ChatLocalViewModel.createAndSaveContactSheetInternal(
     val decoded = mutableListOf<Pair<Bitmap, String>>()
     try {
         items.take(12).forEach { (rec, label) ->
-            ImageEditCodec.decodeFileSampled(rec.file, maxDimension = 384)?.let { bmp ->
-                decoded += bmp to label
-            }
-        }
+    // Antes: decodeFile a full res (ARGB_8888). Con 12 imágenes de 512×512
+    // = 12 MB en RAM. Ahora: decodeFileSampled con maxDim = 384 (los tiles
+    // se redimensionan a 360px de todos modos) + RGB_565 → ~4x menos RAM.
+    ImageEditCodec.decodeFileSampled(rec.file, maxDimension = 384)?.let { bmp ->
+        decoded += bmp to label
+    }
+}
         if (decoded.size < 2) return@withContext null
         val sheet = ImageEditCodec.buildContactSheet(
             tiles = decoded,
