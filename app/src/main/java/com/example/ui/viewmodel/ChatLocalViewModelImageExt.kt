@@ -370,9 +370,6 @@ fun ChatLocalViewModel.runHiresFix(record: GeneratedImageRecord) {
             val updatedProfiles = withContext(Dispatchers.IO) {
                 recordModelBenchmark(model.id, out.durationMs, req.steps, saved.file.absolutePath)
             }
-            // OPTIMIZACIÓN: antes se hacía imageRepo.loadGallery() completo
-            // (escaneo de directorio + metadata de N imágenes). Ahora actualizamos
-            // el estado localmente con listOf(saved) + gallery.
             _uiState.update { cur ->
                 cur.copy(
                     imageStudio = cur.imageStudio.copy(
