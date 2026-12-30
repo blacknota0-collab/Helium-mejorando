@@ -523,34 +523,7 @@ override fun onDestroy() {
     }
 
     private fun configureLowRamImageLoader() {
-        val safeNetworkClient = okhttp3.OkHttpClient.Builder()
-            .followRedirects(true)
-            .followSslRedirects(false)
-            .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
-            .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
-            .callTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
-            .dns(
-                object : okhttp3.Dns {
-                    override fun lookup(hostname: String): List<java.net.InetAddress> {
-                        val addresses = java.net.InetAddress.getAllByName(hostname)
-                        if (com.example.data.video.VideoSecurityPolicy.isPrivateOrLocalHost(hostname) ||
-                            addresses.isEmpty() ||
-                            addresses.any { com.example.data.video.VideoSecurityPolicy.isRestrictedInetAddress(it) }
-                        ) {
-                            throw java.net.UnknownHostException("Host bloqueado por seguridad: $hostname")
-                        }
-                        return addresses.toList()
-                    }
-                },
-            )
-            .addNetworkInterceptor { chain ->
-                val req = chain.request()
-                if (!com.example.data.video.VideoSecurityPolicy.isSafeHttpsUrl(req.url.toString())) {
-                    throw java.io.IOException("Carga de imagen bloqueada: solo se permite HTTPS público en puertos seguros.")
-                }
-                chain.proceed(req)
-            }
-            .build()
+        val safeNetworkClient = com.example.data.security.NetworkShield.createSafeImageClient()
 
         val loader = ImageLoader.Builder(this)
             .okHttpClient(safeNetworkClient)

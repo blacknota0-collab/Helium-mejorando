@@ -275,11 +275,12 @@ class LocalImageEngine(private val context: Context) {
 
     private fun readErrorSnippet(conn: HttpURLConnection): String = runCatching {
         val stream = conn.errorStream ?: return@runCatching ""
-        stream.bufferedReader(Charsets.UTF_8).use { reader ->
+        val raw = stream.bufferedReader(Charsets.UTF_8).use { reader ->
             val buf = CharArray(MAX_ERROR_BODY_CHARS)
             val n = reader.read(buf)
             if (n > 0) String(buf, 0, n) else ""
         }
+        com.example.data.security.NetworkShield.scrubSensitiveTokens(raw)
     }.getOrDefault("")
 
     private fun isHealthy(): Boolean = runCatching {

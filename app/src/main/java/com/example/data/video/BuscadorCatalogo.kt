@@ -1,11 +1,10 @@
 package com.example.data.video
 
+import com.example.data.security.NetworkShield
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.jsoup.Connection
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
-import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
@@ -82,47 +81,17 @@ class BuscadorCatalogo {
     }
 
     companion object {
-        fun fetchValidatedDocument(startUrl: String, timeoutMs: Int = 10_000): Document {
-            var currentUrl = startUrl.trim()
-            repeat(VideoSecurityPolicy.MAX_REDIRECT_HOPS + 1) { hop ->
-                val uri = VideoSecurityPolicy.parseHttpsUri(currentUrl)
-                    ?: error("Enlace no permitido: solo se acepta HTTPS público.")
-                if (!VideoSecurityPolicy.resolvesToPublicAddressesOnly(uri.host)) {
-                    error("Host bloqueado por seguridad: ${uri.host}")
-                }
-                val response = Jsoup.connect(currentUrl)
-                    .userAgent(VideoSecurityPolicy.MOBILE_USER_AGENT)
-                    .timeout(timeoutMs)
-                    .followRedirects(false)
-                    .ignoreHttpErrors(false)
-                    .maxBodySize(3 * 1024 * 1024)
-                    .method(Connection.Method.GET)
-                    .execute()
-
-                val status = response.statusCode()
-                if (status in 300..399) {
-                    val location = response.header("Location")?.trim().orEmpty()
-                    if (location.isEmpty() || hop >= VideoSecurityPolicy.MAX_REDIRECT_HOPS) {
-                        error("Demasiadas redirecciones al leer el catálogo.")
-                    }
-                    val resolved = runCatching { URI(currentUrl).resolve(location).toString() }
-                        .getOrNull()
-                        ?: error("Redirección inválida.")
-                    currentUrl = resolved
-                } else {
-                    val contentType = response.contentType()?.lowercase().orEmpty()
-                    val isReadableDoc = contentType.isEmpty() ||
-                        contentType.contains("text/html") ||
-                        contentType.contains("application/xhtml") ||
-                        contentType.contains("text/plain") ||
-                        contentType.contains("xml")
-                    if (!isReadableDoc) {
-                        error("Tipo de respuesta no permitido: $contentType")
-                    }
-                    return response.parse()
-                }
-            }
-            error("No se pudo cargar el catálogo HTTPS.")
+        fun fetchValidatedDocument(startUrl: String, maxBodyBytes: Int = 3 * 1024 * 1024): Document {
+            val httpRes = NetworkShield.fetchHttpsPinned(
+                startUrl = startUrl,
+                allowedHosts = null,
+                allowedContentTypes = setOf("text/html", "application/xhtml", "text/plain", "xml"),
+                maxBodyBytes = maxBodyBytes,
+                rateBucket = "video_catalog",
+                maxRequestsPerMinute = 30,
+                userAgent = VideoSecurityPolicy.MOBILE_USER_AGENT,
+            )
+            return Jsoup.parse(httpRes.bodyText, httpRes.finalUrl)
         }
     }
 }

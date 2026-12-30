@@ -87,6 +87,7 @@ import com.example.data.search.SafePageContent
 import com.example.data.search.SafeSearchResponse
 import com.example.data.search.SearchEngineProvider
 import com.example.data.search.SearchResultItem
+import com.example.data.security.NetworkShield
 import com.example.data.security.SafetyRiskLevel
 import com.example.data.security.WebSafetyGuard
 import com.example.data.util.AppUtils
@@ -150,7 +151,9 @@ private fun SafeSearchScreen(
             res.onSuccess { data ->
                 response = data
             }.onFailure { err ->
-                errorMsg = err.message ?: "No se pudo completar la búsqueda segura."
+                errorMsg = NetworkShield.scrubSensitiveTokens(
+                    err.message ?: "No se pudo completar la búsqueda segura.",
+                )
             }
         }
     }
@@ -166,7 +169,9 @@ private fun SafeSearchScreen(
             res.onSuccess { page ->
                 openedPage = page
             }.onFailure { err ->
-                readError = err.message ?: "No se pudo leer la página de forma segura."
+                readError = NetworkShield.scrubSensitiveTokens(
+                    err.message ?: "No se pudo leer la página de forma segura.",
+                )
             }
         }
     }
@@ -520,6 +525,7 @@ private fun SafeSearchScreen(
     }
 
     if (showShieldInfo) {
+        val metrics = remember { NetworkShield.snapshot() }
         AlertDialog(
             onDismissRequest = { showShieldInfo = false },
             title = {
@@ -528,15 +534,21 @@ private fun SafeSearchScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Icon(Icons.Outlined.Security, null, tint = extra.accent)
-                    Text("Escudo del buscador")
+                    Text("Escudo de IP y APIs")
                 }
             },
             text = {
                 Text(
-                    text = "• Solo conexiones HTTPS públicas en puertos 443 y 8443.\n" +
-                        "• Sin WebView, sin JavaScript, sin cookies ni rastreadores.\n" +
-                        "• Bloquea descargas de riesgo (.apk, .exe, .sh, .dex, etc.) y detecta dominios con caracteres de imitación.\n" +
-                        "• Elimina elementos HTML ocultos, caracteres invisibles y frases diseñadas para manipular a tu IA local.",
+                    text = "• TLS 1.2/1.3 obligatorio en puertos 443 y 8443.\n" +
+                        "• Validación DNS en el mismo socket para evitar desvíos hacia IPs privadas o locales.\n" +
+                        "• Sin cookies, sin caché en disco y con cabeceras de privacidad (DNT/GPC).\n" +
+                        "• Lista blanca estricta de servidores en las APIs de búsqueda y límite de peticiones por minuto.\n" +
+                        "• Limpieza automática de claves o tokens en mensajes de error.\n\n" +
+                        "Estado en esta sesión:\n" +
+                        "• Peticiones verificadas: ${metrics.totalVerifiedRequests}\n" +
+                        "• Hosts/IPs bloqueados: ${metrics.blockedHosts}\n" +
+                        "• Redirecciones bloqueadas: ${metrics.blockedRedirects}\n" +
+                        "• Límites de ritmo activados: ${metrics.rateLimited}",
                     style = MaterialTheme.typography.bodySmall,
                 )
             },

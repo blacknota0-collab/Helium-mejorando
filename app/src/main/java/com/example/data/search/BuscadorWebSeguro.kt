@@ -1,9 +1,9 @@
 package com.example.data.search
 
+import com.example.data.security.NetworkShield
 import com.example.data.security.SafetyReport
 import com.example.data.security.SafetyRiskLevel
 import com.example.data.security.WebSafetyGuard
-import com.example.data.video.BuscadorCatalogo
 import com.example.data.video.VideoSecurityPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -53,7 +53,7 @@ data class SafePageContent(
  * Private, tracker-free HTTPS search engine and safe plain-text page reader.
  *
  * Uses zero WebView and zero JavaScript execution:
- * - Every outbound request and redirect goes through [BuscadorCatalogo.fetchValidatedDocument]
+ * - Every outbound request and redirect goes through [NetworkShield.fetchHttpsPinned]
  *   (HTTPS-only, ports 443/8443, public DNS verification on every hop, HTML/JSON size cap).
  * - Unwraps search redirect links and validates final destinations against [VideoSecurityPolicy]
  *   and [WebSafetyGuard] (blocks trackers, dangerous downloads, private IPs, and unsafe schemes).
@@ -87,7 +87,16 @@ class BuscadorWebSeguro {
             require(!VideoSecurityPolicy.isAdOrTrackerUrl(rawUrl)) {
                 "Enlace bloqueado: pertenece a publicidad o rastreo."
             }
-            val doc = BuscadorCatalogo.fetchValidatedDocument(rawUrl, timeoutMs = 12_000)
+            val httpRes = NetworkShield.fetchHttpsPinned(
+                startUrl = rawUrl,
+                allowedHosts = null,
+                allowedContentTypes = setOf("text/html", "application/xhtml", "text/plain", "xml"),
+                maxBodyBytes = 2 * 1024 * 1024,
+                rateBucket = "page_reader",
+                maxRequestsPerMinute = 12,
+                userAgent = VideoSecurityPolicy.MOBILE_USER_AGENT,
+            )
+            val doc = Jsoup.parse(httpRes.bodyText, httpRes.finalUrl)
             val removedElements = WebSafetyGuard.stripUnsafeAndHiddenHtml(doc)
             val rawTitle = doc.title().ifBlank { uri.host.orEmpty() }
             val titleReport = WebSafetyGuard.analyzeAndSanitize(rawTitle, maxChars = 160, preserveNewlines = false)
@@ -130,7 +139,16 @@ class BuscadorWebSeguro {
     private fun buscarDuckDuckGoHtml(query: String): SafeSearchResponse {
         val encoded = URLEncoder.encode(query, StandardCharsets.UTF_8.name())
         val searchUrl = "https://html.duckduckgo.com/html/?q=$encoded"
-        val doc = BuscadorCatalogo.fetchValidatedDocument(searchUrl, timeoutMs = 12_000)
+        val httpRes = NetworkShield.fetchHttpsPinned(
+            startUrl = searchUrl,
+            allowedHosts = NetworkShield.ALLOWED_DDG_HOSTS,
+            allowedContentTypes = setOf("text/html", "application/xhtml"),
+            maxBodyBytes = 2 * 1024 * 1024,
+            rateBucket = "search_ddg",
+            maxRequestsPerMinute = 18,
+            userAgent = VideoSecurityPolicy.MOBILE_USER_AGENT,
+        )
+        val doc = Jsoup.parse(httpRes.bodyText, httpRes.finalUrl)
         WebSafetyGuard.stripUnsafeAndHiddenHtml(doc)
 
         var blocked = 0
@@ -205,8 +223,16 @@ class BuscadorWebSeguro {
     ): SafeSearchResponse {
         val encoded = URLEncoder.encode(query, StandardCharsets.UTF_8.name())
         val apiUrl = "https://$lang.wikipedia.org/w/api.php?action=query&list=search&srsearch=$encoded&format=json&utf8=1&srlimit=15"
-        val jsonBody = fetchValidatedJson(apiUrl, timeoutMs = 10_000)
-        val root = JSONObject(jsonBody)
+        val httpRes = NetworkShield.fetchHttpsPinned(
+            startUrl = apiUrl,
+            allowedHosts = NetworkShield.ALLOWED_WIKIPEDIA_HOSTS,
+            allowedContentTypes = setOf("json", "text/plain"),
+            maxBodyBytes = 1 * 1024 * 1024,
+            rateBucket = "search_wiki",
+            maxRequestsPerMinute = 20,
+            userAgent = "ChatLocal-SafeSearch/1.0 (Android; HTTPS-only)",
+        )
+        val root = JSONObject(httpRes.bodyText)
         val arr = root.optJSONObject("query")?.optJSONArray("search")
 
         var sanitized = 0
@@ -256,41 +282,6 @@ class BuscadorWebSeguro {
             sanitizedItemsCount = sanitized,
             suspiciousItemsCount = suspicious,
         )
-    }
-
-    private fun fetchValidatedJson(startUrl: String, timeoutMs: Int): String {
-        var currentUrl = startUrl.trim()
-        repeat(VideoSecurityPolicy.MAX_REDIRECT_HOPS + 1) { hop ->
-            val uri = VideoSecurityPolicy.parseHttpsUri(currentUrl)
-                ?: error("Enlace no permitido: solo HTTPS público en puertos seguros.")
-            if (!VideoSecurityPolicy.resolvesToPublicAddressesOnly(uri.host)) {
-                error("Host bloqueado por seguridad: ${uri.host}")
-            }
-            val response = Jsoup.connect(currentUrl)
-                .userAgent("ChatLocal-SafeSearch/1.0 (Android; HTTPS-only)")
-                .ignoreContentType(true)
-                .followRedirects(false)
-                .timeout(timeoutMs)
-                .maxBodySize(1 * 1024 * 1024)
-                .execute()
-
-            val status = response.statusCode()
-            if (status in 300..399) {
-                val location = response.header("Location")?.trim().orEmpty()
-                if (location.isEmpty() || hop >= VideoSecurityPolicy.MAX_REDIRECT_HOPS) {
-                    error("Demasiadas redirecciones al consultar el buscador.")
-                }
-                currentUrl = runCatching { URI(currentUrl).resolve(location).toString() }
-                    .getOrNull() ?: error("Redirección inválida.")
-            } else {
-                val contentType = response.contentType()?.lowercase(Locale.US).orEmpty()
-                if (contentType.isNotEmpty() && !contentType.contains("json") && !contentType.contains("text/plain")) {
-                    error("Respuesta inesperada del buscador ($contentType).")
-                }
-                return response.body()
-            }
-        }
-        error("No se pudo obtener respuesta del buscador.")
     }
 
     companion object {
