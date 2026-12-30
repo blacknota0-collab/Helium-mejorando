@@ -5,20 +5,28 @@ import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.AppSettings
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+
+private val settingsWriteMutex = Mutex()
 
 /**
  * Modular ViewModel extension functions for app settings, backups, and storage cleanup.
  */
 fun ChatLocalViewModel.updateSettings(transform: (AppSettings) -> AppSettings) {
-    val updated = transform(_uiState.value.settings)
-    _uiState.update { it.copy(settings = updated) }
-    // Persistencia en IO: evita bloquear el hilo principal al tocar toggles.
+    _uiState.update { cur ->
+        cur.copy(settings = transform(cur.settings))
+    }
+    // Serializa escrituras en IO para evitar condiciones de carrera al tocar toggles rápido.
     viewModelScope.launch(Dispatchers.IO) {
-        runCatching { repo.updateSettings(updated) }
+        settingsWriteMutex.withLock {
+            runCatching { repo.updateSettings(_uiState.value.settings) }
+        }
     }
 }
 
@@ -30,22 +38,38 @@ fun ChatLocalViewModel.setBackupFolder(uri: Uri) {
             Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
         )
     }
-    repo.setBackupFolder(uri.toString())
-    refreshSettings()
-    emitToast("Carpeta de copias configurada")
+    viewModelScope.launch {
+        withContext(Dispatchers.IO) {
+            repo.setBackupFolder(uri.toString())
+        }
+        refreshSettings()
+        emitToast("Carpeta de copias configurada")
+    }
 }
 
 fun ChatLocalViewModel.triggerBackup(force: Boolean) {
     viewModelScope.launch {
-        val result = backupManager.createBackup(_uiState.value.settings, force)
-        if (result != null) {
-            if (force) emitToast(result)
-            refreshBackupLogs()
+        runCatching {
+            withContext(Dispatchers.IO) {
+                backupManager.createBackup(_uiState.value.settings, force)
+            }
+        }.onSuccess { result ->
+            if (result != null) {
+                if (force) emitToast(result)
+                refreshBackupLogs()
+            }
+        }.onFailure { e ->
+            if (e is CancellationException) throw e
+            if (force) emitToast("Error al crear la copia: ${e.message}")
         }
     }
 }
 
 fun ChatLocalViewModel.restoreBackup(uri: Uri) {
+    if (_uiState.value.isBusy || _uiState.value.imageStudio.isGenerating) {
+        emitToast("Espera a que termine la tarea actual")
+        return
+    }
     viewModelScope.launch {
         _uiState.update {
             it.copy(
@@ -54,10 +78,14 @@ fun ChatLocalViewModel.restoreBackup(uri: Uri) {
             )
         }
         try {
-            backupManager.restoreBackup(uri)
+            withContext(Dispatchers.IO) {
+                backupManager.restoreBackup(uri)
+            }
             // Un restore puede haber tocado TODAS las categorías: refreshAll justificado.
             refreshAll()
             emitToast("Copia restaurada ✅")
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             emitToast("No se pudo restaurar: ${e.message}")
         } finally {
@@ -67,6 +95,10 @@ fun ChatLocalViewModel.restoreBackup(uri: Uri) {
 }
 
 fun ChatLocalViewModel.exportBackupZip(uri: Uri) {
+    if (_uiState.value.isBusy || _uiState.value.imageStudio.isGenerating) {
+        emitToast("Espera a que termine la tarea actual")
+        return
+    }
     viewModelScope.launch {
         _uiState.update {
             it.copy(
@@ -75,9 +107,13 @@ fun ChatLocalViewModel.exportBackupZip(uri: Uri) {
             )
         }
         try {
-            val count = backupManager.exportBackupToUri(uri, _uiState.value.settings)
+            val count = withContext(Dispatchers.IO) {
+                backupManager.exportBackupToUri(uri, _uiState.value.settings)
+            }
             refreshBackupLogs()
             emitToast("Copia exportada ✅ ($count archivos)")
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             emitToast("No se pudo exportar la copia: ${e.message}")
         } finally {
@@ -87,12 +123,22 @@ fun ChatLocalViewModel.exportBackupZip(uri: Uri) {
 }
 
 fun ChatLocalViewModel.cleanStorage() {
+    if (_uiState.value.isBusy || _uiState.value.imageStudio.isGenerating) {
+        emitToast("Espera a que termine la tarea actual")
+        return
+    }
     viewModelScope.launch {
-        val (removed, stats) = withContext(Dispatchers.IO) {
-            val r = repo.cleanStorage()
-            r to repo.computeStorageStats()
+        runCatching {
+            withContext(Dispatchers.IO) {
+                val r = repo.cleanStorage()
+                r to repo.computeStorageStats()
+            }
+        }.onSuccess { (removed, stats) ->
+            _uiState.update { it.copy(toolOverlay = ToolOverlay.StorageCleaner(stats)) }
+            emitToast("Limpieza lista ($removed fotos/temporales eliminados)")
+        }.onFailure { e ->
+            if (e is CancellationException) throw e
+            emitToast("No se pudo limpiar el almacenamiento: ${e.message}")
         }
-        _uiState.update { it.copy(toolOverlay = ToolOverlay.StorageCleaner(stats)) }
-        emitToast("Limpieza lista ($removed fotos/temporales eliminados)")
     }
 }
