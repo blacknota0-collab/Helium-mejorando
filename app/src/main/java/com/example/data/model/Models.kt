@@ -231,7 +231,6 @@ object TextProcessing {
     private val RX_DIACRITICS = Regex("\\p{Mn}+")
     private val RX_WHITESPACE = Regex("\\s+")
     private val RX_NON_ALNUM = Regex("[^a-z0-9]+")
-    private val RX_TOKEN = Regex("[A-Za-z]+|[0-9]|[^\\sA-Za-z0-9]")
     private val RX_HASHTAG = Regex("#[\\p{L}\\p{N}_]+")
     private val RX_CODE_FENCE = Regex("```[^\\n]*\\n([\\s\\S]*?)```")
     private val RX_CODE_BLOCK = Regex("```[\\s\\S]*?```")
@@ -270,12 +269,12 @@ object TextProcessing {
             if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
                 i++; continue
             }
-            if ((c in 'A'..'Z') || (c in 'a'..'z')) {
+            if (c.isLetter()) {
                 var len = 1
                 i++
-                while (i < n) {
-                    val d = text[i]
-                    if ((d in 'A'..'Z') || (d in 'a'..'z')) { len++; i++ } else break
+                while (i < n && text[i].isLetter()) {
+                    len++
+                    i++
                 }
                 total += 1 + (len - 1) / 7
             } else if (c in '0'..'9') {
