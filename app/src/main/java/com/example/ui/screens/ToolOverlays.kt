@@ -84,6 +84,7 @@ import com.example.data.util.AppUtils
 import com.example.ui.components.MarkdownMessageContent
 import com.example.ui.screens.conceptmap.ConceptMapConfigDialog
 import com.example.ui.screens.conceptmap.ConceptMapViewerOverlay
+import com.example.ui.screens.video.VideoStudioView
 import com.example.ui.theme.LocalChatColors
 import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
@@ -130,16 +131,22 @@ fun ToolOverlayHost(
     val extra = LocalChatColors.current
     val context = LocalContext.current
 
-    BackHandler(enabled = overlay !is ToolOverlay.Busy) {
+    BackHandler(enabled = overlay !is ToolOverlay.Busy && overlay !is ToolOverlay.VideoStudio) {
         viewModel.dismissOverlay()
+    }
+
+    val hostModifier = if (overlay is ToolOverlay.VideoStudio) {
+        Modifier.fillMaxSize()
+    } else {
+        Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
     }
 
     Surface(
         color = MaterialTheme.colorScheme.background,
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding(),
+        modifier = hostModifier,
     ) {
         when (overlay) {
             is ToolOverlay.Busy -> {
@@ -589,6 +596,11 @@ fun ToolOverlayHost(
                 onShareImage = { viewModel.shareGeneratedImage(it) },
                 onSaveToGallery = { viewModel.saveGeneratedImageToGallery(it) },
                 onSendToChat = { viewModel.sendGeneratedImageToChat(it) },
+            )
+
+            ToolOverlay.VideoStudio -> VideoStudioView(
+                hasLlmModel = state.isModelPresent,
+                viewModel = viewModel,
             )
 
             is ToolOverlay.ModelStatus -> {

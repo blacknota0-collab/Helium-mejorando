@@ -31,6 +31,10 @@
 # App data models & Android components referenced by manifest/reflection
 -keep class com.example.data.model.** { *; }
 -keep class com.example.data.image.** { *; }
+-keep class com.example.data.video.** { *; }
+-keep class * extends androidx.room.RoomDatabase { *; }
+-dontwarn org.jsoup.**
+-dontwarn androidx.media3.**
 -keep class com.example.AtajosWidget { *; }
 -keep class com.example.TrabajoService { *; }
 -keep class com.example.PreguntarActivity { *; }

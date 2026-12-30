@@ -37,6 +37,7 @@ import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Quiz
+import androidx.compose.material.icons.outlined.SmartDisplay
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.Summarize
@@ -68,6 +69,7 @@ import com.example.ui.viewmodel.ChatLocalViewModel
 import com.example.ui.viewmodel.DocPurpose
 import com.example.ui.viewmodel.MainUiState
 import com.example.ui.viewmodel.SourcePurpose
+import com.example.ui.viewmodel.openVideoStudio
 import com.example.ui.viewmodel.updateSettings
 
 private data class BentoTool(
@@ -201,6 +203,17 @@ fun ToolsScreen(
                     badgeIsWarning = false,
                 ) {
                     viewModel.openImageStudio()
+                },
+            )
+            add(
+                BentoTool(
+                    "Video Local",
+                    "HTTPS · Sin anuncios",
+                    Icons.Outlined.SmartDisplay,
+                    badge = "Nuevo",
+                    badgeIsWarning = false,
+                ) {
+                    viewModel.openVideoStudio()
                 },
             )
             add(

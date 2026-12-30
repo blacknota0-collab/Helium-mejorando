@@ -1,8 +1,7 @@
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
-  // Unused while Room/Moshi/Firebase are commented out:
-  // alias(libs.plugins.google.devtools.ksp)
+  alias(libs.plugins.google.devtools.ksp)
   alias(libs.plugins.secrets)
   // alias(libs.plugins.google.services)
 }
@@ -24,6 +23,7 @@ android {
 
   androidResources {
     localeFilters += listOf("es", "en")
+    noCompress += listOf("litertlm", "task", "bin")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -136,8 +136,8 @@ dependencies {
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.lifecycle.viewmodel.compose)
   // implementation(libs.androidx.navigation.compose)
-  // implementation(libs.androidx.room.ktx)
-  // implementation(libs.androidx.room.runtime)
+  implementation(libs.androidx.room.ktx)
+  implementation(libs.androidx.room.runtime)
   implementation(libs.coil.compose)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
@@ -160,6 +160,13 @@ dependencies {
   implementation(libs.play.services.mlkit.text.recognition)
   implementation(libs.litertlm.android)
 
+  // Ad-free native video playback (Media3 ExoPlayer + HLS/DASH) & HTML catalog parser
+  implementation(libs.androidx.media3.exoplayer)
+  implementation(libs.androidx.media3.exoplayer.hls)
+  implementation(libs.androidx.media3.exoplayer.dash)
+  implementation(libs.androidx.media3.ui)
+  implementation(libs.jsoup)
+
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)
@@ -173,6 +180,6 @@ dependencies {
   androidTestImplementation(libs.androidx.runner)
   debugImplementation(libs.androidx.compose.ui.test.manifest)
   debugImplementation(libs.androidx.compose.ui.tooling)
-  // "ksp"(libs.androidx.room.compiler)
+  "ksp"(libs.androidx.room.compiler)
   // "ksp"(libs.moshi.kotlin.codegen)
 }

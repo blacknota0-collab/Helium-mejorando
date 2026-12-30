@@ -31,4 +31,21 @@
     <string name="common_close">Cerrar</string>
     <string name="common_delete">Eliminar</string>
     <string name="common_reuse">Reutilizar</string>
+
+    <!-- Módulo de Video Sin Anuncios -->
+    <string name="video_studio_title">Video Local</string>
+    <string name="video_studio_subtitle">HTTPS · Sin anuncios · IA local</string>
+    <string name="video_search_placeholder">Buscar película, serie o anime…</string>
+    <string name="video_search_ai_placeholder">Describe la escena, trama o tema…</string>
+    <string name="video_search_cta">Buscar</string>
+    <string name="video_search_ai_cta">Buscar con IA Local</string>
+    <string name="video_search_ai_loading">IA identificando título…</string>
+    <string name="video_continue_watching">Seguir viendo</string>
+    <string name="video_sources_title">Fuentes HTTPS</string>
+    <string name="video_direct_url_title">Abrir enlace HTTPS</string>
+    <string name="video_preparing_episodes">Preparando episodios…</string>
+    <string name="video_next_episode">Siguiente</string>
+    <string name="video_episodes_sheet_title">Episodios (%1$d)</string>
+    <string name="video_empty_no_source_title">Configura tu primera fuente HTTPS</string>
+    <string name="video_empty_no_source_body">Añade un catálogo HTTPS compatible o reproduce un enlace directo .m3u8, .mpd, .mp4 o página web con extracción sin anuncios.</string>
 </resources>

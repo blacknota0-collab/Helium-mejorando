@@ -186,6 +186,11 @@ class ChatLocalViewModel(app: Application) : AndroidViewModel(app) {
 
     val imageEngine = LocalImageEngine(app)
 
+    val videoRepository: com.example.data.video.VideoRepository by lazy {
+        val db = com.example.data.video.VideoDatabase.getInstance(app)
+        com.example.data.video.VideoRepository(db.progresoVideoDao(), db.fuenteVideoDao())
+    }
+
 
 
     internal val _uiState = MutableStateFlow(MainUiState())
