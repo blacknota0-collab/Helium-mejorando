@@ -1,0 +1,164 @@
+name: Build Official TDLib (arm64-v8a)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tdlib_ref:
+        description: "Rama o commit oficial de tdlib/td (master por defecto)"
+        required: false
+        default: "master"
+        type: string
+      min_api:
+        description: "Android API mínima (tu app usa 29)"
+        required: false
+        default: "29"
+        type: string
+      openssl_version:
+        description: "Versión OpenSSL (vacío = valor oficial por defecto de TDLib)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-official-tdlib
+  cancel-in-progress: false
+
+jobs:
+  build-tdlib-arm64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Instalar herramientas oficiales requeridas por TDLib
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake gperf php-cli perl unzip zip curl file zlib1g-dev
+
+      - name: Configurar JDK 17 (compatible con Java JNI de TDLib)
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Clonar repositorio oficial tdlib/td
+        env:
+          TDLIB_REF: ${{ inputs.tdlib_ref }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch "$TDLIB_REF" https://github.com/tdlib/td.git td
+          TDLIB_SHA=$(git -C td rev-parse HEAD)
+          TDLIB_DATE=$(git -C td show -s --format=%ci HEAD)
+          echo "TDLIB_SHA=$TDLIB_SHA" >> "$GITHUB_ENV"
+          echo "TDLIB_DATE=$TDLIB_DATE" >> "$GITHUB_ENV"
+          echo "Compilando TDLib oficial commit: $TDLIB_SHA ($TDLIB_DATE)"
+
+      - name: Verificar entorno y descargar Android SDK oficial de TDLib
+        run: |
+          set -euo pipefail
+          cd td/example/android
+          ./check-environment.sh
+          ./fetch-sdk.sh
+
+      - name: Compilar OpenSSL para Android (script oficial)
+        env:
+          OPENSSL_VERSION: ${{ inputs.openssl_version }}
+        run: |
+          set -euo pipefail
+          cd td/example/android
+          ./build-openssl.sh '' '' '' "$OPENSSL_VERSION" ''
+
+      - name: Compilar TDLib arm64-v8a con interfaz Java JNI oficial
+        env:
+          MIN_API: ${{ inputs.min_api }}
+        run: |
+          set -euo pipefail
+          cd td/example/android
+          # Params: sdk, ndk, openssl_dir, stl, interface (""=Java JNI), min_api, abis
+          ./build-tdlib.sh '' '' '' '' '' "$MIN_API" 'arm64-v8a'
+          ls -lh tdlib/
+
+      - name: Empaquetar tdlib-arm64.aar verificado y calcular SHA-256
+        run: |
+          set -euo pipefail
+          OUT_DIR="$PWD/tdlib_out"
+          AAR_WORK="$PWD/aar_work"
+          mkdir -p "$OUT_DIR" "$AAR_WORK/classes" "$AAR_WORK/aar/jni/arm64-v8a"
+
+          TD_ROOT="td/example/android/tdlib"
+          SO_PATH=$(find "$TD_ROOT" -path "*arm64-v8a/libtdjni.so" | head -n1 || true)
+          if [ -z "$SO_PATH" ]; then
+            echo "::error::No se encontró arm64-v8a/libtdjni.so tras compilar TDLib."
+            find "$TD_ROOT" -maxdepth 4
+            exit 1
+          fi
+
+          echo "Verificando arquitectura de $SO_PATH:"
+          file "$SO_PATH"
+          cp "$SO_PATH" "$AAR_WORK/aar/jni/arm64-v8a/libtdjni.so"
+
+          # Compilar bindings oficiales Java (org.drinkless.tdlib.*) -> classes.jar
+          JAVA_DIR=$(find "$TD_ROOT" -type d -name "java" | head -n1 || true)
+          if [ -z "$JAVA_DIR" ]; then
+            echo "::error::No se encontró carpeta java/ en la salida oficial de TDLib."
+            exit 1
+          fi
+          find "$JAVA_DIR" -name "*.java" > "$AAR_WORK/sources.txt"
+          if [ ! -s "$AAR_WORK/sources.txt" ]; then
+            echo "::error::No se encontraron fuentes Java en $JAVA_DIR."
+            exit 1
+          fi
+          echo "Compilando $(wc -l < "$AAR_WORK/sources.txt") fuentes Java de TDLib..."
+          ANDROID_JAR=$(find td/example/android "${ANDROID_HOME:-/nonexistent}" -name "android.jar" 2>/dev/null | sort -V | tail -n1 || true)
+          if [ -n "$ANDROID_JAR" ]; then
+            echo "Usando classpath: $ANDROID_JAR"
+            javac -J-Xmx2g --release 11 -encoding UTF-8 -cp "$ANDROID_JAR" -d "$AAR_WORK/classes" @"$AAR_WORK/sources.txt"
+          else
+            javac -J-Xmx2g --release 11 -encoding UTF-8 -d "$AAR_WORK/classes" @"$AAR_WORK/sources.txt"
+          fi
+          jar cf "$AAR_WORK/aar/classes.jar" -C "$AAR_WORK/classes" .
+
+          # Confirmar clases clave que detecta TdLibDetector en Chat Local
+          jar tf "$AAR_WORK/aar/classes.jar" | grep -E "org/drinkless/tdlib/(TdApi|Client)\.class$"
+
+          # AndroidManifest mínimo para AAR + R.txt vacío
+          cat > "$AAR_WORK/aar/AndroidManifest.xml" << 'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              package="org.drinkless.tdlib" />
+          EOF
+          touch "$AAR_WORK/aar/R.txt"
+
+          (cd "$AAR_WORK/aar" && zip -r "$OUT_DIR/tdlib-arm64.aar" .)
+
+          # Conservar también el archivo oficial tdlib.zip si se generó
+          if [ -f "$TD_ROOT/tdlib.zip" ]; then
+            cp "$TD_ROOT/tdlib.zip" "$OUT_DIR/tdlib-official-arm64.zip"
+          fi
+
+          (cd "$OUT_DIR" && sha256sum tdlib-arm64.aar > SHA256SUMS.txt)
+          if [ -f "$OUT_DIR/tdlib-official-arm64.zip" ]; then
+            (cd "$OUT_DIR" && sha256sum tdlib-official-arm64.zip >> SHA256SUMS.txt)
+          fi
+          cat "$OUT_DIR/SHA256SUMS.txt"
+          ls -lh "$OUT_DIR"
+
+      - name: Publicar tdlib-arm64.aar en GitHub Release (sin usar cuota de artefactos)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          RELEASE_TAG="tdlib-arm64"
+          NOTES="TDLib oficial compilado desde https://github.com/tdlib/td (commit ${TDLIB_SHA}, ${TDLIB_DATE}). Arquitectura: arm64-v8a (API ${{ inputs.min_api }}+). Verifica integridad con SHA256SUMS.txt."
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" tdlib_out/* --clobber
+            gh release edit "$RELEASE_TAG" --title "TDLib oficial (arm64-v8a)" --notes "$NOTES" --prerelease
+          else
+            gh release create "$RELEASE_TAG" tdlib_out/* \
+              --title "TDLib oficial (arm64-v8a)" \
+              --notes "$NOTES" \
+              --prerelease
+          fi
