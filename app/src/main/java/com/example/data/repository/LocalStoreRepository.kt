@@ -699,7 +699,7 @@ class LocalStoreRepository(private val context: Context) {
         }
 
     private fun clearSummary(chatFile: File) = synchronized(metadataLock) {
-        if (!fSummaries.exists()) return
+        if (!fSummaries.exists()) return@synchronized
         val obj = readJsonObject(fSummaries)
         if (obj.remove(chatFile.name) != null) {
             writeAtomically(fSummaries, obj.toString())
@@ -727,7 +727,7 @@ class LocalStoreRepository(private val context: Context) {
 
     fun archiveChat(contact: ContactItem, title: String) = synchronized(metadataLock) {
         val msgs = readJsonArray(contact.file)
-        if (msgs.length() == 0 || contact.isArchived) return
+        if (msgs.length() == 0 || contact.isArchived) return@synchronized
         val archivedFile = File(archiveDir, "${System.currentTimeMillis()}.json")
         writeAtomically(archivedFile, msgs.toString())
         val index = readJsonArray(fArchiveIndex).put(
