@@ -88,26 +88,25 @@ jobs:
         run: |
           grep -nE -A8 "^e: |error:|ERROR:|What went wrong|Execution failed|Missing class" build.log | head -n 80 || true
 
-      - name: Verificar firma e ID
+      - name: Resolver ruta del APK debug
         run: |
           APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name "*.apk" | head -n1 || true)
           if [ -z "$APK" ]; then
             echo "::error::No se encontró ningún APK debug en app/build/outputs/apk/debug."
             exit 1
           fi
+          echo "APK_PATH=$APK" >> "$GITHUB_ENV"
+
+      - name: Verificar firma e ID
+        run: |
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n1)
-          "$BT/apksigner" verify --print-certs "$APK"
-          "$BT/aapt2" dump badging "$APK" | grep "^package:"
+          "$BT/apksigner" verify --print-certs "$APK_PATH"
+          "$BT/aapt2" dump badging "$APK_PATH" | grep "^package:"
 
       - name: Ver peso del APK
         run: |
-          APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name "*.apk" | head -n1 || true)
-          if [ -z "$APK" ]; then
-            echo "::error::No se encontró ningún APK debug."
-            exit 1
-          fi
-          ls -lh "$APK"
-          unzip -lv "$APK" | sort -k3 -nr | head -25 || true
+          ls -lh "$APK_PATH"
+          unzip -lv "$APK_PATH" | sort -k3 -nr | head -25 || true
 
       - name: Run Unit Tests
         continue-on-error: true
