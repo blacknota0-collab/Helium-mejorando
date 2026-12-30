@@ -93,50 +93,81 @@ fun ChatLocalViewModel.exportCustomCatalogAgentsJson(): String =
     repo.agentCatalogStore.exportJson(_uiState.value.customCatalogAgents)
 
 fun ChatLocalViewModel.saveAgent(agent: Agent, isEdit: Boolean) {
-    val list = repo.loadAgents().toMutableList()
-    if (isEdit) {
-        val idx = list.indexOfFirst { it.name == agent.name }
-        if (idx >= 0) list[idx] = agent else list.add(agent)
-    } else {
-        if (list.any { it.name.equals(agent.name, ignoreCase = true) }) {
-            emitToast("Ya existe un agente con ese nombre")
-            return
-        }
-        list.add(agent)
+    val cleanName = agent.name.trim()
+    if (cleanName.isEmpty()) {
+        emitToast("El agente necesita un nombre")
+        return
     }
-    repo.saveAgents(list)
-    refreshAgents()
-    refreshChats()
+    val normalized = agent.copy(name = cleanName)
+    viewModelScope.launch {
+        val duplicateFound = withContext(Dispatchers.IO) {
+            val list = repo.loadAgents().toMutableList()
+            if (isEdit) {
+                val idx = list.indexOfFirst { it.name == normalized.name }
+                if (idx >= 0) list[idx] = normalized else list.add(normalized)
+            } else {
+                if (list.any { it.name.equals(normalized.name, ignoreCase = true) }) {
+                    return@withContext true
+                }
+                list.add(normalized)
+            }
+            repo.saveAgents(list)
+            false
+        }
+        if (duplicateFound) {
+            emitToast("Ya existe un agente con ese nombre")
+            return@launch
+        }
+        refreshAgents()
+        refreshChats()
+    }
 }
 
 fun ChatLocalViewModel.deleteAgentOrGroup(contact: ContactItem) {
-    if (contact.isGroup) {
-        repo.saveGroups(repo.loadGroups().filterNot { it.name == contact.name })
-    } else if (contact.isCustomAgent) {
-        repo.saveAgents(repo.loadAgents().filterNot { it.name == contact.name })
+    viewModelScope.launch {
+        withContext(Dispatchers.IO) {
+            if (contact.isGroup) {
+                repo.saveGroups(repo.loadGroups().filterNot { it.name == contact.name })
+            } else if (contact.isCustomAgent) {
+                repo.saveAgents(repo.loadAgents().filterNot { it.name == contact.name })
+            }
+            repo.deleteMessages(contact.file)
+            repo.forgetContactMetadata(contact.file)
+        }
+        refreshAgents()
+        refreshChats()
     }
-    repo.deleteMessages(contact.file)
-    repo.forgetContactMetadata(contact.file)
-    refreshAgents()
-    refreshChats()
 }
 
 fun ChatLocalViewModel.createGroup(name: String, memberNames: List<String>) {
     val clean = name.trim()
-    if (clean.isEmpty() || memberNames.size < 2) {
+    val uniqueMembers = memberNames.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    if (clean.isEmpty() || uniqueMembers.size < 2) {
         emitToast("Pon un nombre y marca al menos dos agentes")
         return
     }
-    val existing = repo.loadGroups()
-    if (existing.any { it.name.equals(clean, ignoreCase = true) }) {
-        emitToast("Ya existe un grupo con ese nombre")
-        return
+    viewModelScope.launch {
+        val duplicateFound = withContext(Dispatchers.IO) {
+            val existing = repo.loadGroups()
+            if (existing.any { it.name.equals(clean, ignoreCase = true) }) {
+                return@withContext true
+            }
+            repo.saveGroups(existing + Group(clean, uniqueMembers))
+            false
+        }
+        if (duplicateFound) {
+            emitToast("Ya existe un grupo con ese nombre")
+            return@launch
+        }
+        refreshChats()
     }
-    repo.saveGroups(existing + Group(clean, memberNames))
-    refreshChats()
 }
 
 fun ChatLocalViewModel.togglePinned(contact: ContactItem) {
-    repo.togglePinned(contact.file)
-    refreshChats()
+    viewModelScope.launch {
+        withContext(Dispatchers.IO) {
+            repo.togglePinned(contact.file)
+        }
+        refreshChats()
+    }
 }
