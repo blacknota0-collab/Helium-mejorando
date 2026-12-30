@@ -418,14 +418,23 @@ fun ChatLocalViewModel.runHiresFix(record: GeneratedImageRecord) {
 
 fun ChatLocalViewModel.upscaleRecord2xAndSave(record: GeneratedImageRecord) {
     viewModelScope.launch {
+        val selectedModel = _uiState.value.imageStudio.models.firstOrNull {
+            it.id == _uiState.value.imageStudio.selectedModelId
+        }
+        if (selectedModel == null) {
+            emitToast("Importa un modelo primero")
+            return@launch
+        }
+
         val result = withContext(Dispatchers.IO) {
-            runCatching {
-                val src = ImageEditCodec.decodeFile(record.file) ?: error("No se pudo leer la imagen")
-                val up = ImageEditCodec.upscaleBilinear(src, factor = 2)
+            var src: Bitmap? = null
+            var up: Bitmap? = null
+            try {
+                src = ImageEditCodec.decodeFile(record.file) ?: error("No se pudo leer la imagen")
+                up = ImageEditCodec.upscaleBilinear(src, factor = 2)
                 val png = ImageEditCodec.encodePng(up)
                 val req = ImageGenerationRequest(
-                    model = _uiState.value.imageStudio.models.firstOrNull { it.id == _uiState.value.imageStudio.selectedModelId }
-                        ?: return@runCatching null,
+                    model = selectedModel,
                     prompt = record.prompt,
                     negativePrompt = record.negativePrompt,
                     width = up.width,
@@ -436,16 +445,15 @@ fun ChatLocalViewModel.upscaleRecord2xAndSave(record: GeneratedImageRecord) {
                     parentRecordId = record.id,
                     albumId = record.albumId,
                 )
-                val saved = imageRepo.saveGeneratedImage(png, req, record.seed, up.width, up.height, 0L)
-                src.recycle()
-                up.recycle()
-                saved
+                imageRepo.saveGeneratedImage(png, req, record.seed, up.width, up.height, 0L)
+            } finally {
+                up?.let { if (!it.isRecycled) it.recycle() }
+                src?.let { if (!it.isRecycled) it.recycle() }
             }
         }
-        result.onSuccess { saved ->
-            if (saved != null) {
-                // OPTIMIZACIÓN: antes se hacía imageRepo.loadGallery() completo.
-                // Ahora actualizamos el estado localmente.
+
+        result
+            .onSuccess { saved ->
                 _uiState.update { cur ->
                     cur.copy(
                         imageStudio = cur.imageStudio.copy(
@@ -455,10 +463,8 @@ fun ChatLocalViewModel.upscaleRecord2xAndSave(record: GeneratedImageRecord) {
                     )
                 }
                 emitToast("Reescalada a ${saved.width}×${saved.height}")
-            } else {
-                emitToast("Importa un modelo primero")
             }
-        }.onFailure { emitToast("No se pudo reescalar: ${it.message}") }
+            .onFailure { emitToast("No se pudo reescalar: ${it.message}") }
     }
 }
 
