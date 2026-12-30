@@ -1,0 +1,79 @@
+name: Descomprimir ZIP
+
+on:
+  push:
+    paths: ['*.zip']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: descomprimir-zip
+  cancel-in-progress: false
+
+env:
+  # "true": las carpetas que vengan en el ZIP sustituyen por completo a las del repo
+  # "false": solo sobrescribe archivos y conserva los demás
+  REEMPLAZAR_CARPETAS: "true"
+
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Descomprimir y reemplazar
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob dotglob
+
+          for zip in *.zip; do
+            tmp=$(mktemp -d)
+            unzip -q -o "$zip" -d "$tmp"
+
+            # Nunca tocar .git ni .github (el token no puede subir workflows)
+            rm -rf "$tmp/.git" "$tmp/.github" "$tmp/__MACOSX"
+            find "$tmp" -type l -delete
+
+            # Si todo viene dentro de una carpeta envoltorio (ej. Proyecto-main/), entrar en ella
+            src="$tmp"
+            items=("$tmp"/*)
+            if [[ ${#items[@]} -eq 1 && -d "${items[0]}" && ! -e "./$(basename "${items[0]}")" ]]; then
+              for hijo in "${items[0]}"/*; do
+                if [[ -e "./$(basename "$hijo")" ]]; then src="${items[0]}"; break; fi
+              done
+            fi
+            rm -rf "$src/.git" "$src/.github"
+
+            for item in "$src"/*; do
+              name=$(basename "$item")
+              if [[ -d "$item" ]]; then
+                if [[ "$REEMPLAZAR_CARPETAS" == "true" || ! -d "./$name" ]]; then
+                  rm -rf "./$name"
+                fi
+                mkdir -p "./$name"
+                cp -a --remove-destination "$item/." "./$name/"
+              else
+                rm -rf "./$name"
+                cp -a "$item" "./$name"
+              fi
+            done
+
+            rm -rf "$tmp" "./$zip"
+          done
+
+          if [[ -f gradlew ]]; then chmod +x gradlew; fi
+
+      - name: Commit y push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Sin cambios"
+          else
+            git commit -m "Descomprimir ZIP automáticamente"
+            git push
+          fi
