@@ -93,6 +93,10 @@ class AgentCatalogStore(filesDir: File) {
         val current = readFromDisk().toMutableList()
         val idx = current.indexOfFirst { it.id == agentId }
         if (idx < 0) return false
+        val collides = current.indices.any { i ->
+            i != idx && current[i].name.equals(clean, ignoreCase = true)
+        }
+        if (collides) return false
         current[idx] = current[idx].copy(name = clean)
         writeToDisk(current)
         _agents.value = current.toList()
@@ -148,6 +152,7 @@ class AgentCatalogStore(filesDir: File) {
 
         val current = readFromDisk().toMutableList()
         var added = 0
+        var changed = false
         for (i in 0 until parsed.length()) {
             val obj = parsed.optJSONObject(i) ?: continue
             val agent = parseAgent(obj, nowMs) ?: continue
@@ -161,8 +166,9 @@ class AgentCatalogStore(filesDir: File) {
                 current.add(0, agent)
                 added++
             }
+            changed = true
         }
-        if (parsed.length() > 0) {
+        if (changed) {
             writeToDisk(current)
             _agents.value = current.toList()
         }
