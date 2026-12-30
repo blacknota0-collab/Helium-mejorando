@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
@@ -33,12 +34,7 @@ import kotlin.random.Random
  * - Storyboard batch builder & Visual Study Card formatter
  */
 
-// Límite duro para leer un PNG al importar metadata. Evita OOM si el usuario
-// elige un PNG gigante (foto de cámara sin recomprimir, > 20 MB).
 private const val MAX_PNG_METADATA_READ_BYTES = 20 * 1024 * 1024 // 20 MB
-
-// Tamaño máximo de la imagen redimensionada antes de pasarla al modelo de visión.
-// Con 768px el modelo recibe suficiente detalle y el bitmap ocupa ~0.9 MB en RGB_565.
 private const val VISION_MAX_DIM = 768
 
 // ---------- Albums ----------
@@ -214,7 +210,6 @@ fun ChatLocalViewModel.importPromptFromPngUri(uri: Uri) {
     viewModelScope.launch {
         val parsed = withContext(Dispatchers.IO) {
             runCatching {
-                // Leemos con un tope duro para evitar OOM si el PNG es gigante.
                 val bytes = app.contentResolver.openInputStream(uri)?.use { stream ->
                     readUpTo(stream, MAX_PNG_METADATA_READ_BYTES)
                 } ?: return@runCatching null
@@ -250,12 +245,8 @@ fun ChatLocalViewModel.importPromptFromPngUri(uri: Uri) {
     }
 }
 
-/**
- * Lee hasta `max` bytes de un InputStream sin cargar más allá.
- * Devuelve un ByteArray vacío si el stream es nulo o no hay datos.
- */
 private fun readUpTo(stream: InputStream, max: Int): ByteArray {
-    val buffer = java.io.ByteArrayOutputStream(minOf(max, 4096))
+    val buffer = ByteArrayOutputStream(minOf(max, 4096))
     val chunk = ByteArray(8192)
     var total = 0
     while (true) {
@@ -283,9 +274,6 @@ fun ChatLocalViewModel.describeImageToStudioPrompt(uri: Uri) {
         imageEngine.stopServer()
         val tempImg = withContext(Dispatchers.IO) {
             runCatching {
-                // Decode sampled directo a ~768px con RGB_565: evita decodificar
-                // la foto de cámara a full res (4000×3000 = 12 MB en ARGB_8888)
-                // y luego redimensionarla. Con sampleSize + RGB_565, pico ~0.9 MB.
                 val bytes = app.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     ?: return@runCatching null
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -305,8 +293,6 @@ fun ChatLocalViewModel.describeImageToStudioPrompt(uri: Uri) {
                     },
                 ) ?: return@runCatching null
 
-                // Ya viene con tamaño ≤ ~VISION_MAX_DIM*2. Si sigue siendo más grande
-                // que VISION_MAX_DIM, reescalamos (raro, solo si inSampleSize no fue suficiente).
                 val maxSide = maxOf(decoded.width, decoded.height)
                 val scaled = if (maxSide > VISION_MAX_DIM) {
                     val scale = VISION_MAX_DIM.toFloat() / maxSide
@@ -319,8 +305,8 @@ fun ChatLocalViewModel.describeImageToStudioPrompt(uri: Uri) {
                 FileOutputStream(outFile).use { fos ->
                     scaled.compress(Bitmap.CompressFormat.JPEG, 88, fos)
                 }
-                if (scaled != decoded) scaled.recycle()
-                decoded.recycle()
+                if (scaled != decoded && !scaled.isRecycled) scaled.recycle()
+                if (!decoded.isRecycled) decoded.recycle()
                 outFile
             }.getOrNull()
         }
