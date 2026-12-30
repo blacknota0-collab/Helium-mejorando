@@ -19,7 +19,28 @@ data class Episodio(
 data class ExtractedStream(
     val streamUrl: String,
     val refererUrl: String,
-)
+    val userAgent: String = VideoSecurityPolicy.MOBILE_USER_AGENT,
+    val cookies: String? = null,
+    val cookieAllowedHost: String? = null,
+    val iframeDepthUsed: Int = 0,
+    val blockedRequestsCount: Int = 0,
+) {
+    /** Returns the ephemeral cookie header only if [targetUrl] matches [cookieAllowedHost] over HTTPS. */
+    fun cookieHeaderFor(targetUrl: String): String? {
+        val rawCookie = cookies?.takeIf { it.isNotBlank() } ?: return null
+        val allowedHost = cookieAllowedHost?.takeIf { it.isNotBlank() } ?: return null
+        val targetHost = VideoSecurityPolicy.parseHttpsUri(targetUrl)?.host ?: return null
+        return rawCookie.takeIf {
+            VideoSecurityPolicy.isSameHostOrSubdomain(targetHost, allowedHost) &&
+                VideoSecurityPolicy.isSafeHeaderValue(it)
+        }
+    }
+
+    override fun toString(): String {
+        val cookieState = if (cookies.isNullOrBlank()) "none" else "[redacted]"
+        return "ExtractedStream(streamUrl=$streamUrl, refererUrl=$refererUrl, cookieAllowedHost=$cookieAllowedHost, cookies=$cookieState, iframeDepthUsed=$iframeDepthUsed, blockedRequestsCount=$blockedRequestsCount)"
+    }
+}
 
 data class VideoCategory(
     val label: String,

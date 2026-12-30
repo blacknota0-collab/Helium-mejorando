@@ -81,7 +81,9 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
+import com.example.data.security.NetworkShield
 import com.example.data.video.Episodio
+import com.example.data.video.ExtractedStream
 import com.example.data.video.ExtractorNativo
 import com.example.data.video.PlaybackSpeedOption
 import com.example.data.video.ProgresoVideoEntity
@@ -148,8 +150,8 @@ fun ReproductorConEpisodios(
     var controlsLocked by remember { mutableStateOf(false) }
     var speedOption by remember { mutableStateOf(PlaybackSpeedOption.NORMAL) }
     var showSpeedMenu by remember { mutableStateOf(false) }
-    val activeRefererRef = remember {
-        AtomicReference(listaEpisodios.getOrNull(indiceActual)?.urlPaginaEpisodio.orEmpty())
+    val activeStreamRef = remember {
+        AtomicReference<ExtractedStream?>(null)
     }
 
     val episodioActual = listaEpisodios.getOrNull(indiceActual)
@@ -158,7 +160,7 @@ fun ReproductorConEpisodios(
     val exoPlayer = remember {
         ValidadorVideo.crearReproductorSeguro(
             context = context,
-            refererProvider = { activeRefererRef.get() },
+            streamProvider = { activeStreamRef.get() },
         )
     }
 
@@ -198,8 +200,17 @@ fun ReproductorConEpisodios(
             }
 
             indiceActual = nuevoIndice
-            activeRefererRef.set(extracted.refererUrl.ifBlank { destino.urlPaginaEpisodio })
-            cargandoEstado = "Preparando video…"
+            activeStreamRef.set(
+                extracted.copy(
+                    streamUrl = uriSegura.toString(),
+                    refererUrl = extracted.refererUrl.ifBlank { destino.urlPaginaEpisodio },
+                ),
+            )
+            cargandoEstado = if (extracted.blockedRequestsCount > 0) {
+                "Preparando video (${extracted.blockedRequestsCount} bloqueos)…"
+            } else {
+                "Preparando video…"
+            }
             val mediaItem = ValidadorVideo.crearMediaItem(
                 uri = uriSegura,
                 title = "$tituloContenido · Ep. ${destino.numero}",
@@ -279,7 +290,8 @@ fun ReproductorConEpisodios(
 
             override fun onPlayerError(error: PlaybackException) {
                 cargandoEstado = null
-                errorReproduccion = "Error de reproducción (${error.errorCodeName}). El enlace pudo haber caducado."
+                val rawMessage = "Error de reproducción (${error.errorCodeName}). El enlace pudo haber caducado."
+                errorReproduccion = NetworkShield.scrubSensitiveTokens(rawMessage)
             }
         }
         exoPlayer.addListener(listener)
@@ -288,6 +300,7 @@ fun ReproductorConEpisodios(
 
     DisposableEffect(exoPlayer) {
         onDispose {
+            activeStreamRef.set(null)
             val pos = exoPlayer.currentPosition
             val dur = exoPlayer.duration
             val epIdx = indiceActual

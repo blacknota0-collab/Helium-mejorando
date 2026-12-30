@@ -147,6 +147,37 @@ object NetworkShield {
             .build()
     }
 
+    /**
+     * Builds a hardened OkHttpClient for Media3 ExoPlayer video streaming.
+     * Omits a global callTimeout so long playback sessions remain open while keeping
+     * DNS-pinned public-IP checks, TLS 1.2/1.3, zero cookies, zero disk cache, and manual redirects.
+     */
+    fun createSafeVideoClient(): OkHttpClient {
+        return OkHttpClient.Builder()
+            .connectionSpecs(listOf(strictTlsSpec))
+            .dns(pinnedPublicDns)
+            .cookieJar(CookieJar.NO_COOKIES)
+            .cache(null)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .retryOnConnectionFailure(false)
+            .connectTimeout(10L, TimeUnit.SECONDS)
+            .readTimeout(15L, TimeUnit.SECONDS)
+            .addNetworkInterceptor { chain ->
+                val req = chain.request()
+                if (!VideoSecurityPolicy.isSafeHttpsUrl(req.url.toString())) {
+                    blockedHostsCounter.incrementAndGet()
+                    throw IOException("Flujo bloqueado: solo HTTPS público en puertos 443 u 8443.")
+                }
+                val hardenedReq = req.newBuilder()
+                    .header("DNT", "1")
+                    .header("Sec-GPC", "1")
+                    .build()
+                chain.proceed(hardenedReq)
+            }
+            .build()
+    }
+
     /** Checks whether [host] belongs to [allowedHosts] (exact lowercase match). */
     fun isHostAllowed(host: String?, allowedHosts: Set<String>?): Boolean {
         if (allowedHosts.isNullOrEmpty()) return true

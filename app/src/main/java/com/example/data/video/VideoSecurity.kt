@@ -23,57 +23,8 @@ object VideoSecurityPolicy {
     private val cgnat100Regex = Regex("^100\\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\\.")
     private val standardIpv4Regex = Regex("^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$")
     private val numericOrHexHostRegex = Regex("^(0x[0-9a-f]+|\\d+)(\\.((0x[0-9a-f]+)|\\d+)){0,3}$")
-    private val htmlTagRegex = Regex("<[^>]*>")
-    private val controlCharRegex = Regex("[\\p{Cntrl}&&[^\n\t ]]")
     private val anyControlOrWhitespaceRegex = Regex("[\\p{Cntrl}\\s]")
-    private val multiSpaceRegex = Regex("\\s+")
-
-    private val adAndTrackerTokens = listOf(
-        "doubleclick",
-        "googlesyndication",
-        "googleadservices",
-        "google-analytics",
-        "googletagmanager",
-        "pagead",
-        "popads",
-        "popcash",
-        "exoclick",
-        "adsterra",
-        "propellerads",
-        "juicyads",
-        "taboola",
-        "outbrain",
-        "mgid",
-        "clickadu",
-        "hilltopads",
-        "adnxs",
-        "criteo",
-        "scorecardresearch",
-        "hotjar",
-        "moatads",
-        "quantserve",
-        "revcontent",
-        "adsystem",
-        "clicktrack",
-        "zedo",
-        "facebook.net/tr",
-        "/ads/",
-        "/adserver",
-        "ads.",
-        "analytics",
-        "tracker",
-        "telemetry",
-        "pixel.",
-        "vast.xml",
-        "vmap",
-        "preroll",
-        "midroll",
-    )
-
-    private val staticAssetExtensions = listOf(
-        ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".ico",
-        ".css", ".woff", ".woff2", ".ttf", ".otf",
-    )
+    private val validCookieNameRegex = Regex("^[!#$%&'*+\\-.^_`|~0-9A-Za-z]{1,64}$")
 
     private val videoStreamTokens = listOf(
         ".m3u8",
@@ -261,19 +212,59 @@ object VideoSecurityPolicy {
     }
 
     fun isAdOrTrackerUrl(rawUrl: String): Boolean {
-        val lower = rawUrl.lowercase(Locale.US)
-        return adAndTrackerTokens.any { lower.contains(it) }
+        return AdAndResourceBlocker.isAdOrTrackerUrl(rawUrl)
     }
 
     fun isBlockedStaticAsset(rawUrl: String): Boolean {
-        val pathOnly = rawUrl.substringBefore('?').substringBefore('#').lowercase(Locale.US)
-        return staticAssetExtensions.any { pathOnly.endsWith(it) }
+        return AdAndResourceBlocker.isBlockedStaticAsset(rawUrl)
+    }
+
+    fun isDangerousExtensionUrl(rawUrl: String): Boolean {
+        return AdAndResourceBlocker.isDangerousExtension(rawUrl) ||
+            WebSafetyGuard.isDangerousDownloadUrl(rawUrl)
     }
 
     fun isVideoStreamUrl(rawUrl: String): Boolean {
         val lower = rawUrl.lowercase(Locale.US)
-        if (isAdOrTrackerUrl(lower)) return false
+        if (isAdOrTrackerUrl(lower) || isDangerousExtensionUrl(lower)) return false
         return videoStreamTokens.any { lower.contains(it) }
+    }
+
+    /**
+     * Checks that [candidateHost] is either identical to [baseHost] or a direct/nested subdomain of it.
+     * Prevents leaking ephemeral session cookies to unrelated redirect/CDN hosts.
+     */
+    fun isSameHostOrSubdomain(candidateHost: String?, baseHost: String?): Boolean {
+        val cand = candidateHost?.trim()?.trimEnd('.')?.lowercase(Locale.US).orEmpty()
+        val base = baseHost?.trim()?.trimEnd('.')?.lowercase(Locale.US).orEmpty()
+        if (cand.isEmpty() || base.isEmpty() || !base.contains('.')) return false
+        if (isPrivateOrLocalHost(cand) || isPrivateOrLocalHost(base)) return false
+        return cand == base || cand.endsWith(".$base")
+    }
+
+    /**
+     * Validates and trims a raw Cookie header string obtained from WebView's CookieManager.
+     * Drops invalid names, control characters, excessive pairs, and oversized payloads.
+     */
+    fun sanitizeCookieHeader(rawCookie: String?, maxChars: Int = 1024, maxPairs: Int = 12): String? {
+        if (rawCookie.isNullOrBlank()) return null
+        if (!isSafeHeaderValue(rawCookie)) return null
+        val cleanPairs = mutableListOf<String>()
+        for (part in rawCookie.split(';')) {
+            if (cleanPairs.size >= maxPairs) break
+            val trimmed = part.trim()
+            val eqIdx = trimmed.indexOf('=')
+            if (eqIdx <= 0) continue
+            val name = trimmed.substring(0, eqIdx).trim()
+            val value = trimmed.substring(eqIdx + 1).trim()
+            if (!validCookieNameRegex.matches(name)) continue
+            if (value.isEmpty() || value.any { it.code < 0x21 || it.code == 0x7F || it == ';' }) continue
+            val pair = "$name=$value"
+            val projected = if (cleanPairs.isEmpty()) pair.length else cleanPairs.sumOf { it.length + 2 } + pair.length
+            if (projected > maxChars) break
+            cleanPairs += pair
+        }
+        return cleanPairs.joinToString("; ").takeIf { it.isNotEmpty() }
     }
 
     /**
