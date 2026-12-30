@@ -27,6 +27,8 @@ class ImageModelRepository(private val context: Context) {
 
     private companion object {
         const val COPY_BUFFER = 64 * 1024
+        const val MAX_MODEL_ZIP_ENTRIES = 500
+        const val MAX_MODEL_ZIP_BYTES = 12L * 1024L * 1024L * 1024L
         val RX_SANITIZE_SLUG = Regex("[^a-z0-9_\\-]+")
         val RX_QNN_SUFFIX = Regex("_qnn\\d+\\.\\d+_8gen\\d+", RegexOption.IGNORE_CASE)
         val RX_GEN_SUFFIX = Regex("_8gen\\d+", RegexOption.IGNORE_CASE)
@@ -144,7 +146,13 @@ class ImageModelRepository(private val context: Context) {
                     var entry = zis.nextEntry
                     while (entry != null) {
                         val entryName = entry.name.replace('\\', '/')
+                        if (entryName.contains('\u0000') || entryName.split('/').any { it == ".." }) {
+                            error("Ruta no permitida dentro del .zip: $entryName")
+                        }
                         if (!entry.isDirectory && !entryName.startsWith("__MACOSX/")) {
+                            check(fileCount < MAX_MODEL_ZIP_ENTRIES) {
+                                "El .zip contiene demasiados archivos ($MAX_MODEL_ZIP_ENTRIES máx.)."
+                            }
                             val outFile = File(stagingDir, entryName)
                             val canonicalOut = outFile.canonicalPath
                             if (!canonicalOut.startsWith(canonicalStaging)) {
@@ -152,7 +160,7 @@ class ImageModelRepository(private val context: Context) {
                             }
                             outFile.parentFile?.mkdirs()
                             FileOutputStream(outFile).use { rawFos ->
-                                if (entry.size > 0L) {
+                                if (entry.size > 0L && entry.size <= MAX_MODEL_ZIP_BYTES) {
                                     // Preallocate contiguous blocks on UFS 4.0 to avoid fragmentation & mid-write ENOSPC
                                     runCatching { Os.posix_fallocate(rawFos.fd, 0L, entry.size) }
                                 }
@@ -161,6 +169,9 @@ class ImageModelRepository(private val context: Context) {
                                     while (zis.read(buffer).also { read = it } != -1) {
                                         fos.write(buffer, 0, read)
                                         totalBytes += read
+                                        check(totalBytes <= MAX_MODEL_ZIP_BYTES) {
+                                            "El contenido descomprimido del .zip supera el límite seguro permitido."
+                                        }
                                         if (totalBytes >= nextSpaceCheckBytes) {
                                             nextSpaceCheckBytes = totalBytes + 64L * 1024L * 1024L
                                             if (!AppUtils.hasEnoughStorage(modelsRootDir, 0L)) {
@@ -233,13 +244,19 @@ class ImageModelRepository(private val context: Context) {
         val records = mutableListOf<GeneratedImageRecord>()
         val indexedFiles = mutableSetOf<String>()
         var purgedAny = false
+        val galleryCanonical = galleryDir.canonicalPath + File.separator
         if (indexFile.exists()) {
             val arr = runCatching { JSONArray(indexFile.readText()) }.getOrNull() ?: JSONArray()
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
                 val fileName = obj.optString("file")
+                if (fileName.isBlank() || fileName.contains('/') || fileName.contains('\\') || fileName.contains("..")) {
+                    purgedAny = true
+                    continue
+                }
                 val file = File(galleryDir, fileName)
-                if (!file.exists()) {
+                val safePath = runCatching { file.canonicalPath.startsWith(galleryCanonical) }.getOrDefault(false)
+                if (!safePath || !file.exists()) {
                     purgedAny = true
                     continue
                 }

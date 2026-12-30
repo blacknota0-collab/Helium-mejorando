@@ -82,7 +82,7 @@ class BackupManager(
 
             val buffer = ByteArray(COPY_BUFFER)
             files.forEach { file ->
-                val rel = file.relativeTo(repo.filesDir).path.replace('\\', '/')
+                val rel = file.relativeTo(repo.filesDir).path.replace('\\', '/').trimStart('/')
                 zip.putNextEntry(ZipEntry(rel))
                 file.inputStream().use { input ->
                     var read: Int
@@ -218,6 +218,7 @@ class BackupManager(
                         check(++extractedEntries <= MAX_RESTORE_ENTRIES) { "Demasiados archivos en la copia ZIP" }
 
                         val normalized = entry.name.replace('\\', '/')
+                        if (normalized.contains('\u0000')) continue
                         val parts = normalized.split('/')
                         val noTraversal = parts.none { it.isBlank() || it == ".." || it == "." }
                         val isAllowed = noTraversal && (

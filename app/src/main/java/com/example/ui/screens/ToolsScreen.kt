@@ -43,6 +43,7 @@ import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.Summarize
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.TravelExplore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -69,6 +70,7 @@ import com.example.ui.viewmodel.ChatLocalViewModel
 import com.example.ui.viewmodel.DocPurpose
 import com.example.ui.viewmodel.MainUiState
 import com.example.ui.viewmodel.SourcePurpose
+import com.example.ui.viewmodel.openSafeSearch
 import com.example.ui.viewmodel.openVideoStudio
 import com.example.ui.viewmodel.updateSettings
 
@@ -214,6 +216,17 @@ fun ToolsScreen(
                     badgeIsWarning = false,
                 ) {
                     viewModel.openVideoStudio()
+                },
+            )
+            add(
+                BentoTool(
+                    "Buscador Seguro",
+                    "Web limpia · Sin JS",
+                    Icons.Outlined.TravelExplore,
+                    badge = "Escudo",
+                    badgeIsWarning = false,
+                ) {
+                    viewModel.openSafeSearch()
                 },
             )
             add(

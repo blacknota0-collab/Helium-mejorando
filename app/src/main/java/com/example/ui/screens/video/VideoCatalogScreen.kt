@@ -82,6 +82,7 @@ import com.example.data.video.BuscadorCatalogo
 import com.example.data.video.FuenteVideo
 import com.example.data.video.ProgresoVideoEntity
 import com.example.data.video.ResultadoVideo
+import com.example.data.video.VideoSecurityPolicy
 import com.example.data.video.formatVideoDurationMs
 import com.example.ui.theme.LocalChatColors
 import kotlinx.coroutines.launch
@@ -642,7 +643,7 @@ private fun TarjetaSeguirViendo(
                 .clip(RoundedCornerShape(12.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
         ) {
-            if (progreso.urlPortada.isNotBlank()) {
+            if (VideoSecurityPolicy.isSafeHttpsUrl(progreso.urlPortada)) {
                 AsyncImage(
                     model = progreso.urlPortada,
                     contentDescription = progreso.titulo,
@@ -741,7 +742,7 @@ private fun TarjetaPortadaCatalogo(
                 .clip(RoundedCornerShape(14.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
         ) {
-            if (video.urlPortada.isNotBlank()) {
+            if (VideoSecurityPolicy.isSafeHttpsUrl(video.urlPortada)) {
                 AsyncImage(
                     model = video.urlPortada,
                     contentDescription = video.titulo,

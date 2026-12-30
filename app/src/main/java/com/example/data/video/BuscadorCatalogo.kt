@@ -63,6 +63,7 @@ class BuscadorCatalogo {
 
             if (titulo.isNotEmpty() &&
                 VideoSecurityPolicy.isSafeHttpsUrl(enlace) &&
+                !VideoSecurityPolicy.isAdOrTrackerUrl(enlace) &&
                 vistos.add(enlace)
             ) {
                 val badge = tarjeta.select(".quality, .year, .calidad, .type").first()?.text()?.trim().orEmpty().take(18)
@@ -109,6 +110,15 @@ class BuscadorCatalogo {
                         ?: error("Redirección inválida.")
                     currentUrl = resolved
                 } else {
+                    val contentType = response.contentType()?.lowercase().orEmpty()
+                    val isReadableDoc = contentType.isEmpty() ||
+                        contentType.contains("text/html") ||
+                        contentType.contains("application/xhtml") ||
+                        contentType.contains("text/plain") ||
+                        contentType.contains("xml")
+                    if (!isReadableDoc) {
+                        error("Tipo de respuesta no permitido: $contentType")
+                    }
                     return response.parse()
                 }
             }

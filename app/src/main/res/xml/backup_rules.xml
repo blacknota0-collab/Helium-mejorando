@@ -7,5 +7,7 @@
     <exclude domain="file" path="qnnlibs/" />
     <exclude domain="file" path="generated_images/" />
     <exclude domain="file" path="sd_models/" />
+    <exclude domain="file" path="image_models/" />
+    <exclude domain="database" path="chatlocal_video.db" />
     <exclude domain="root" path="cache/" />
 </full-backup-content>

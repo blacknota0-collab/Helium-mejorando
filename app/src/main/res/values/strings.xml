@@ -48,4 +48,12 @@
     <string name="video_episodes_sheet_title">Episodios (%1$d)</string>
     <string name="video_empty_no_source_title">Configura tu primera fuente HTTPS</string>
     <string name="video_empty_no_source_body">Añade un catálogo HTTPS compatible o reproduce un enlace directo .m3u8, .mpd, .mp4 o página web con extracción sin anuncios.</string>
+
+    <!-- Buscador Seguro -->
+    <string name="safe_search_title">Buscador Seguro</string>
+    <string name="safe_search_subtitle">HTTPS · Sin JavaScript ni rastreadores</string>
+    <string name="safe_search_placeholder">Buscar en la web o Wikipedia…</string>
+    <string name="safe_search_cta">Buscar de forma segura</string>
+    <string name="safe_search_empty_title">Explora sin rastreadores ni trampas</string>
+    <string name="safe_search_empty_body">Los resultados se abren en modo texto limpio sin scripts, bloqueando descargas de riesgo y filtrando texto oculto o intentos de manipulación de IA.</string>
 </resources>

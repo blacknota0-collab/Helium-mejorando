@@ -523,24 +523,54 @@ override fun onDestroy() {
     }
 
     private fun configureLowRamImageLoader() {
-    val loader = ImageLoader.Builder(this)
-        .memoryCache {
-            MemoryCache.Builder(this)
-                .maxSizePercent(0.08) // 8% (era 10%) — reserva más RAM para KV-cache del LLM
-                .build()
-        }
-        .diskCache {
-            coil.disk.DiskCache.Builder()
-                .directory(cacheDir.resolve("image_cache"))
-                .maxSizeBytes(32L * 1024 * 1024) // 32 MB en disco
-                .build()
-        }
-        .allowRgb565(true)
-        .crossfade(false)           // crossfade mantiene 2 bitmaps vivos → ahorra 2-4 MB/imagen
-        .respectCacheHeaders(false) // menos allocs por response
-        .build()
-    Coil.setImageLoader(loader)
-}
+        val safeNetworkClient = okhttp3.OkHttpClient.Builder()
+            .followRedirects(true)
+            .followSslRedirects(false)
+            .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+            .callTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .dns(
+                object : okhttp3.Dns {
+                    override fun lookup(hostname: String): List<java.net.InetAddress> {
+                        val addresses = java.net.InetAddress.getAllByName(hostname)
+                        if (com.example.data.video.VideoSecurityPolicy.isPrivateOrLocalHost(hostname) ||
+                            addresses.isEmpty() ||
+                            addresses.any { com.example.data.video.VideoSecurityPolicy.isRestrictedInetAddress(it) }
+                        ) {
+                            throw java.net.UnknownHostException("Host bloqueado por seguridad: $hostname")
+                        }
+                        return addresses.toList()
+                    }
+                },
+            )
+            .addNetworkInterceptor { chain ->
+                val req = chain.request()
+                if (!com.example.data.video.VideoSecurityPolicy.isSafeHttpsUrl(req.url.toString())) {
+                    throw java.io.IOException("Carga de imagen bloqueada: solo se permite HTTPS público en puertos seguros.")
+                }
+                chain.proceed(req)
+            }
+            .build()
+
+        val loader = ImageLoader.Builder(this)
+            .okHttpClient(safeNetworkClient)
+            .memoryCache {
+                MemoryCache.Builder(this)
+                    .maxSizePercent(0.08) // 8% (era 10%) — reserva más RAM para KV-cache del LLM
+                    .build()
+            }
+            .diskCache {
+                coil.disk.DiskCache.Builder()
+                    .directory(cacheDir.resolve("image_cache"))
+                    .maxSizeBytes(32L * 1024 * 1024) // 32 MB en disco
+                    .build()
+            }
+            .allowRgb565(true)
+            .crossfade(false)           // crossfade mantiene 2 bitmaps vivos → ahorra 2-4 MB/imagen
+            .respectCacheHeaders(false) // menos allocs por response
+            .build()
+        Coil.setImageLoader(loader)
+    }
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
@@ -567,8 +597,9 @@ override fun onDestroy() {
             }
             Intent.ACTION_SEND -> {
                 @Suppress("DEPRECATION")
-                val uri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
-                val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+                val rawUri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+                val uri = rawUri?.takeIf { it.scheme.equals("content", ignoreCase = true) }
+                val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.take(100_000)
                 when {
                     uri != null && intent.type?.startsWith("image/") == true -> viewModel.scanImageForText(uri)
                     uri != null -> viewModel.importDocumentUri(uri)

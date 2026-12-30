@@ -43,6 +43,8 @@ class LocalImageEngine(private val context: Context) {
         const val MAX_FALLBACK_PORT = 8099
         const val HEALTH_TIMEOUT_MS = 60_000L
         const val MAX_LOG_LINES = 25
+        const val MAX_ERROR_BODY_CHARS = 1024
+        const val MAX_BASE64_IMAGE_CHARS = 48 * 1024 * 1024
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -127,13 +129,19 @@ class LocalImageEngine(private val context: Context) {
             .filter { it.isFile && it.name !in validNames }
             .forEach { runCatching { it.delete() } }
 
+        val runtimeCanonical = runtimeDir.canonicalPath + File.separator
         val updatedAt = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
         var copied = 0
         for (name in assetList) {
+            if (name.contains('/') || name.contains('\\') || name.contains("..") || name.contains('\u0000')) {
+                continue
+            }
             val outFile = File(runtimeDir, name)
+            if (!outFile.canonicalPath.startsWith(runtimeCanonical)) continue
             if (outFile.length() > 0L && outFile.lastModified() >= updatedAt) continue
             if (copied == 0) onStatus("Preparando librerías QNN Hexagon…")
             val tmp = File(runtimeDir, "$name.tmp")
+            if (!tmp.canonicalPath.startsWith(runtimeCanonical)) continue
             context.assets.open("qnnlibs/$name").use { input ->
                 FileOutputStream(tmp).use { output -> input.copyTo(output, 64 * 1024) }
             }
@@ -165,13 +173,21 @@ class LocalImageEngine(private val context: Context) {
         }
 
         val chosenPort = pickFreeLocalPort()
+        require(chosenPort in 1024..65535) { "Puerto local no válido: $chosenPort" }
+        val modelsRootCanonical = File(context.filesDir, "image_models").canonicalPath + File.separator
+        check(executableFile.canonicalFile.parentFile == nativeDir.canonicalFile) {
+            "Ruta del motor nativo no permitida."
+        }
+        check(model.dir.canonicalPath.startsWith(modelsRootCanonical)) {
+            "Ruta del modelo de imagen no permitida."
+        }
         activePort = chosenPort
         onStatus("Iniciando motor ${model.backend.badgeLabel} (${model.name}) en :$chosenPort…")
 
         val command = mutableListOf(
-            executableFile.absolutePath,
+            executableFile.canonicalPath,
             "--type", model.backend.cliType,
-            "--model_dir", model.dir.absolutePath,
+            "--model_dir", model.dir.canonicalPath,
             "--port", chosenPort.toString(),
         )
         if (model.backend == ImageBackendType.SD15_NPU) {
@@ -243,12 +259,31 @@ class LocalImageEngine(private val context: Context) {
         )
     }
 
-    private fun isHealthy(): Boolean = runCatching {
-        val conn = (URL("$baseUrl/health").openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 800
-            readTimeout = 800
+    private fun openLoopbackConnection(path: String, method: String, connectMs: Int, readMs: Int): HttpURLConnection {
+        require(activePort in 1024..65535) { "Puerto loopback inválido: $activePort" }
+        val safePath = if (path.startsWith("/")) path else "/$path"
+        val url = URL("http://127.0.0.1:$activePort$safePath")
+        check(url.host == "127.0.0.1" && url.protocol == "http") { "Conexión local no permitida." }
+        return (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            instanceFollowRedirects = false
+            useCaches = false
+            connectTimeout = connectMs
+            readTimeout = readMs
         }
+    }
+
+    private fun readErrorSnippet(conn: HttpURLConnection): String = runCatching {
+        val stream = conn.errorStream ?: return@runCatching ""
+        stream.bufferedReader(Charsets.UTF_8).use { reader ->
+            val buf = CharArray(MAX_ERROR_BODY_CHARS)
+            val n = reader.read(buf)
+            if (n > 0) String(buf, 0, n) else ""
+        }
+    }.getOrDefault("")
+
+    private fun isHealthy(): Boolean = runCatching {
+        val conn = openLoopbackConnection("/health", "GET", connectMs = 800, readMs = 800)
         try {
             conn.responseCode == 200
         } finally {
@@ -304,11 +339,8 @@ class LocalImageEngine(private val context: Context) {
             },
         )
         val startMs = System.currentTimeMillis()
-        val conn = (URL("$baseUrl/generate").openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
+        val conn = openLoopbackConnection("/generate", "POST", connectMs = 10_000, readMs = 180_000).apply {
             doOutput = true
-            connectTimeout = 10_000
-            readTimeout = 180_000
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("Accept", "text/event-stream")
         }
@@ -318,9 +350,7 @@ class LocalImageEngine(private val context: Context) {
             conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
             if (code !in 200..299) {
-                val errBody = runCatching {
-                    conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                }.getOrDefault("")
+                val errBody = readErrorSnippet(conn)
                 error("Error HTTP $code del motor local: ${errBody.take(240)}")
             }
 
@@ -398,6 +428,7 @@ class LocalImageEngine(private val context: Context) {
     }
 
     private fun decodeBase64Image(raw: String): ByteArray? = runCatching {
+        if (raw.length > MAX_BASE64_IMAGE_CHARS) return@runCatching null
         val cleaned = if (raw.startsWith("data:")) {
             val idx = raw.indexOf("base64,")
             if (idx >= 0) raw.substring(idx + 7).trim() else raw.trim()
@@ -409,11 +440,8 @@ class LocalImageEngine(private val context: Context) {
         cancelRequested.set(true)
         Thread {
             runCatching {
-                val conn = (URL("$baseUrl/stop").openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
+                val conn = openLoopbackConnection("/stop", "POST", connectMs = 1000, readMs = 1500).apply {
                     doOutput = true
-                    connectTimeout = 1000
-                    readTimeout = 1500
                     setRequestProperty("Content-Type", "application/json")
                 }
                 val body = JSONObject().apply {

@@ -85,7 +85,9 @@ class VideoModuleTest {
         assertEquals("El viaje de Chihiro", result)
         assertFalse(capturedPrompt.contains("<script>"))
         assertFalse(capturedPrompt.contains("\u0000"))
-        assertTrue(capturedPrompt.length <= VideoSecurityPolicy.MAX_AI_PROMPT_CHARS)
+        assertTrue(capturedPrompt.contains("datos_externos_"))
+        val innerData = capturedPrompt.substringAfter(">\n").substringBefore("\n</datos_externos_")
+        assertTrue(innerData.length <= VideoSecurityPolicy.MAX_AI_PROMPT_CHARS)
     }
 
     @Test
@@ -102,5 +104,44 @@ class VideoModuleTest {
         assertEquals("0:00", formatVideoDurationMs(0L))
         assertEquals("1:05", formatVideoDurationMs(65_000L))
         assertEquals("1:02:03", formatVideoDurationMs(3_723_000L))
+    }
+
+    @Test
+    fun enforcesHttpsPortAllowlist() {
+        assertTrue(VideoSecurityPolicy.isSafeHttpsUrl("https://cdn.example.org/video.m3u8"))
+        assertTrue(VideoSecurityPolicy.isSafeHttpsUrl("https://cdn.example.org:443/video.m3u8"))
+        assertTrue(VideoSecurityPolicy.isSafeHttpsUrl("https://cdn.example.org:8443/video.m3u8"))
+        val blockedPorts = listOf(21, 22, 23, 25, 80, 445, 3306, 5432, 6379, 8080, 8082, 9200)
+        blockedPorts.forEach { port ->
+            assertFalse(
+                "Expected blocked port $port",
+                VideoSecurityPolicy.isSafeHttpsUrl("https://cdn.example.org:$port/video.m3u8"),
+            )
+        }
+    }
+
+    @Test
+    fun blocksNonCanonicalIpsTrailingDotsReservedRangesAndParserTricks() {
+        val blocked = listOf(
+            "https://2130706433/a.m3u8",
+            "https://0x7f000001/a.m3u8",
+            "https://0177.0.0.1/a.m3u8",
+            "https://127.1/a.m3u8",
+            "https://localhost./a.m3u8",
+            "https://nas.local./a.m3u8",
+            "https://198.18.0.1/a.m3u8",
+            "https://203.0.113.5/a.m3u8",
+            "https://224.0.0.1/a.m3u8",
+            "https://[2001:db8::1]/a.m3u8",
+            "https://[2002::1]/a.m3u8",
+            "https://cdn.example.org\\@127.0.0.1/a.m3u8",
+            "https://cdn.example.org/a.m3u8\r\nX-Test: 1",
+        )
+        blocked.forEach { url ->
+            assertFalse("Expected blocked: $url", VideoSecurityPolicy.isSafeHttpsUrl(url))
+        }
+        assertFalse(VideoSecurityPolicy.isSafeHeaderValue("https://ok.org/\r\nInjected: 1"))
+        assertFalse(VideoSecurityPolicy.isSafeHeaderValue("ok\u0000bad"))
+        assertTrue(VideoSecurityPolicy.isSafeHeaderValue("https://cdn.example.org/"))
     }
 }

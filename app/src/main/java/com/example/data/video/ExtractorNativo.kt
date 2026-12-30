@@ -7,6 +7,7 @@ import android.webkit.CookieManager
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.webkit.PermissionRequest
+import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -14,6 +15,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.net.http.SslError
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -60,6 +62,8 @@ class ExtractorNativo(private val context: Context) {
                 val finished = AtomicBoolean(false)
                 val appContext = context.applicationContext
 
+                runCatching { WebView.setWebContentsDebuggingEnabled(false) }
+
                 val webView = WebView(appContext).apply {
                     settings.apply {
                         javaScriptEnabled = true
@@ -73,10 +77,18 @@ class ExtractorNativo(private val context: Context) {
                         saveFormData = false
                         databaseEnabled = false
                         setGeolocationEnabled(false)
+                        safeBrowsingEnabled = true
                         mediaPlaybackRequiresUserGesture = false
                         mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
                         cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
                         userAgentString = VideoSecurityPolicy.MOBILE_USER_AGENT
+                    }
+                    runCatching {
+                        val cm = CookieManager.getInstance()
+                        cm.setAcceptCookie(false)
+                        cm.setAcceptThirdPartyCookies(this, false)
+                        cm.removeAllCookies(null)
+                        WebStorage.getInstance().deleteAllData()
                     }
                     setDownloadListener { _, _, _, _, _ -> }
                     webChromeClient = object : WebChromeClient() {
@@ -163,6 +175,14 @@ class ExtractorNativo(private val context: Context) {
                         return false
                     }
 
+                    override fun onReceivedSslError(
+                        view: WebView?,
+                        handler: SslErrorHandler?,
+                        error: SslError?,
+                    ) {
+                        handler?.cancel()
+                    }
+
                     override fun shouldInterceptRequest(
                         view: WebView?,
                         request: WebResourceRequest?,
@@ -172,7 +192,7 @@ class ExtractorNativo(private val context: Context) {
                         val urlPeticion = uri.toString()
 
                         if (!VideoSecurityPolicy.isSafeHttpsUrl(urlPeticion) ||
-                            VideoSecurityPolicy.isPrivateOrLocalHost(uri.host)
+                            !VideoSecurityPolicy.resolvesToPublicAddressesOnly(uri.host)
                         ) {
                             return emptyBlockedResponse()
                         }

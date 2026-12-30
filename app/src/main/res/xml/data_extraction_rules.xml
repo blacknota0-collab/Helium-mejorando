@@ -7,6 +7,8 @@
         <exclude domain="file" path="qnnlibs/" />
         <exclude domain="file" path="generated_images/" />
         <exclude domain="file" path="sd_models/" />
+        <exclude domain="file" path="image_models/" />
+        <exclude domain="database" path="chatlocal_video.db" />
         <exclude domain="root" path="cache/" />
     </cloud-backup>
     <device-transfer>
@@ -15,6 +17,8 @@
         <exclude domain="file" path="modelo_potente.litertlm" />
         <exclude domain="file" path="qnnlibs/" />
         <exclude domain="file" path="sd_models/" />
+        <exclude domain="file" path="image_models/" />
+        <exclude domain="database" path="chatlocal_video.db" />
         <exclude domain="root" path="cache/" />
     </device-transfer>
 </data-extraction-rules>
