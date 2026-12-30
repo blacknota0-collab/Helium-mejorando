@@ -104,6 +104,11 @@
             android:process=":ai_worker" />
 
         <service
+            android:name=".service.TeleDriveUploadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <service
             android:name=".ChatLocalTileService"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"

@@ -178,6 +178,39 @@ object NetworkShield {
             .build()
     }
 
+    /**
+     * Builds a hardened OkHttpClient for outbound Cloud AI `/chat/completions` calls.
+     * Uses TLS 1.2/1.3 only, DNS-pinned public IPs, zero cookies, zero disk cache,
+     * zero automatic redirects, and slightly longer read timeout for LLM generation.
+     */
+    fun createSafeAiClient(): OkHttpClient {
+        return OkHttpClient.Builder()
+            .connectionSpecs(listOf(strictTlsSpec))
+            .dns(pinnedPublicDns)
+            .cookieJar(CookieJar.NO_COOKIES)
+            .cache(null)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .retryOnConnectionFailure(false)
+            .connectTimeout(12L, TimeUnit.SECONDS)
+            .readTimeout(35L, TimeUnit.SECONDS)
+            .callTimeout(45L, TimeUnit.SECONDS)
+            .addNetworkInterceptor { chain ->
+                val req = chain.request()
+                if (!VideoSecurityPolicy.isSafeHttpsUrl(req.url.toString())) {
+                    blockedHostsCounter.incrementAndGet()
+                    throw IOException("API de IA bloqueada: solo HTTPS público en puertos 443 u 8443.")
+                }
+                val hardenedReq = req.newBuilder()
+                    .header("DNT", "1")
+                    .header("Sec-GPC", "1")
+                    .header("Cache-Control", "no-store")
+                    .build()
+                chain.proceed(hardenedReq)
+            }
+            .build()
+    }
+
     /** Checks whether [host] belongs to [allowedHosts] (exact lowercase match). */
     fun isHostAllowed(host: String?, allowedHosts: Set<String>?): Boolean {
         if (allowedHosts.isNullOrEmpty()) return true

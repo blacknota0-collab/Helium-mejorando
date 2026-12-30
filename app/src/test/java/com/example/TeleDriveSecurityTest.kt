@@ -1,0 +1,96 @@
+package com.example
+
+import com.example.data.ai.cloud.AiFallbackRouter
+import com.example.data.ai.cloud.CloudAiProvider
+import com.example.data.ai.cloud.CloudChatMessage
+import com.example.data.teledrive.TeleDriveBucket
+import com.example.data.teledrive.TeleDriveFileStager
+import com.example.data.teledrive.TeleDriveRateLimiter
+import com.example.data.teledrive.TeleDriveValidators
+import com.example.data.teledrive.TeleDriveVault
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TeleDriveSecurityTest {
+
+    @Test
+    fun enforcesMinSpacingAndFloodWaitCircuitBreaker() {
+        var now = 10_000L
+        val limiter = TeleDriveRateLimiter(clockMs = { now }, jitterMsProvider = { 3_000L })
+
+        assertTrue(limiter.tryAcquire(TeleDriveBucket.UPLOAD_SEND).allowed)
+        // Immediate second upload must be throttled (1500ms min spacing).
+        val tooSoon = limiter.tryAcquire(TeleDriveBucket.UPLOAD_SEND)
+        assertFalse(tooSoon.allowed)
+        assertTrue(tooSoon.waitMs >= 1_000L)
+
+        now += 1_600L
+        assertTrue(limiter.tryAcquire(TeleDriveBucket.UPLOAD_SEND).allowed)
+
+        // FLOOD_WAIT_10 -> ceil(10 * 1.25)s + 3s jitter = 15.5s -> 16s rounded pause.
+        val pause1 = limiter.recordFloodWait(TeleDriveBucket.UPLOAD_SEND, 10L)
+        assertEquals(15_500L, pause1)
+        assertFalse(limiter.tryAcquire(TeleDriveBucket.UPLOAD_SEND).allowed)
+
+        // 3 FLOOD_WAIT hits in 10 min must trip global soft pause protecting all buckets.
+        limiter.recordFloodWait(TeleDriveBucket.SEARCH_PAGE, 5L)
+        limiter.recordFloodWait(TeleDriveBucket.CHAT_LIST, 5L)
+        val snap = limiter.snapshot()
+        assertEquals(3, snap.floodWaitHits)
+        assertTrue(snap.globalPauseRemainingSec >= 55L)
+        assertFalse(limiter.tryAcquire(TeleDriveBucket.DOWNLOAD_CHUNK).allowed)
+    }
+
+    @Test
+    fun sanitizesFileNamesAndFlagsDangerousExecutables() {
+        assertEquals("reporte_final.pdf", TeleDriveFileStager.sanitizeFileName("../../evil/reporte_final.pdf"))
+        assertEquals("archivomalo.apk", TeleDriveFileStager.sanitizeFileName("foo\\bar\\archivo\u0000malo.apk"))
+        assertTrue(TeleDriveFileStager.isDangerousFileName("installer.apk"))
+        assertTrue(TeleDriveFileStager.isDangerousFileName("script.sh"))
+        assertFalse(TeleDriveFileStager.isDangerousFileName("vacaciones.mp4"))
+        assertFalse(TeleDriveFileStager.isDangerousFileName("apuntes.pdf"))
+    }
+
+    @Test
+    fun validatesTelegramCredentialsAndMasksSecrets() {
+        assertNotNull(TeleDriveValidators.parseApiId("12345678"))
+        assertNull(TeleDriveValidators.parseApiId("999"))
+        assertNull(TeleDriveValidators.parseApiId("abc"))
+        assertTrue(TeleDriveValidators.isValidApiHash("0123456789abcdef0123456789ABCDEF"))
+        assertFalse(TeleDriveValidators.isValidApiHash("too-short"))
+        assertFalse(TeleDriveValidators.isValidApiHash("z123456789abcdef0123456789abcdef"))
+        assertEquals("••••cdef", TeleDriveVault.maskSecret("1234567890abcdef"))
+        assertEquals("••••", TeleDriveVault.maskSecret("1234"))
+    }
+
+    @Test
+    fun routerParsesRetryAfterAndCapsMultiBotHistory() {
+        assertEquals(60L, AiFallbackRouter.parseRetryAfterSeconds(null))
+        assertEquals(60L, AiFallbackRouter.parseRetryAfterSeconds("invalid"))
+        assertEquals(15L, AiFallbackRouter.parseRetryAfterSeconds("3"))
+        assertEquals(90L, AiFallbackRouter.parseRetryAfterSeconds("90"))
+        assertEquals(300L, AiFallbackRouter.parseRetryAfterSeconds("9999"))
+
+        assertEquals(8, CloudAiProvider.entries.size)
+        CloudAiProvider.entries.forEach { p ->
+            assertTrue("Must be HTTPS: ${p.endpointUrl}", p.endpointUrl.startsWith("https://"))
+            assertTrue(p.allowedHost in CloudAiProvider.ALLOWED_HOSTS)
+        }
+
+        val rawHistory = (1..25).map { idx ->
+            CloudChatMessage(
+                role = if (idx % 2 == 0) "assistant" else "user",
+                content = "msg $idx",
+                senderName = if (idx % 2 == 0) "bot_a" else "Ana",
+            )
+        }
+        val mapped = AiFallbackRouter.buildRoleMappedHistory("bot_a", rawHistory)
+        assertEquals(AiFallbackRouter.MAX_HISTORY_MESSAGES, mapped.size)
+        assertTrue(mapped.any { it.role == "assistant" && !it.content.startsWith("[") })
+        assertTrue(mapped.any { it.role == "user" && it.content.startsWith("[Ana]:") })
+    }
+}

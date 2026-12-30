@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.BatterySaver
 import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.CleaningServices
+import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.FitnessCenter
@@ -71,6 +72,7 @@ import com.example.ui.viewmodel.DocPurpose
 import com.example.ui.viewmodel.MainUiState
 import com.example.ui.viewmodel.SourcePurpose
 import com.example.ui.viewmodel.openSafeSearch
+import com.example.ui.viewmodel.openTeleDrive
 import com.example.ui.viewmodel.openVideoStudio
 import com.example.ui.viewmodel.updateSettings
 
@@ -227,6 +229,17 @@ fun ToolsScreen(
                     badgeIsWarning = false,
                 ) {
                     viewModel.openSafeSearch()
+                },
+            )
+            add(
+                BentoTool(
+                    "TeleDrive",
+                    "Nube cifrada · IA híbrida",
+                    Icons.Outlined.CloudDone,
+                    badge = "Bóveda",
+                    badgeIsWarning = false,
+                ) {
+                    viewModel.openTeleDrive()
                 },
             )
             add(
