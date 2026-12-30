@@ -8,7 +8,8 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+  actions: write
 
 concurrency:
   group: android-ci-${{ github.ref }}
@@ -127,20 +128,43 @@ jobs:
           fi
           exit $status
 
-      - name: Upload Lint Report Artifact
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v5
-        with:
-          name: ChatLocal-lint-report-${{ github.run_number }}
-          path: |
-            app/build/reports/lint-results-debug.html
-            app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt
-          if-no-files-found: ignore
-          retention-days: 14
+      - name: Publicar último APK en GitHub Release (sin límite de cuota)
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          RELEASE_TAG="latest-debug"
+          ASSET_PATH="/tmp/ChatLocal-debug.apk"
+          cp "$APK_PATH" "$ASSET_PATH"
+          SHORT_SHA="${GITHUB_SHA::7}"
+          NOTES="APK debug automático (ejecución #${GITHUB_RUN_NUMBER}, commit ${SHORT_SHA}). Se sobrescribe en cada build para no llenar la cuota de artefactos de Actions."
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$ASSET_PATH" --clobber
+            gh release edit "$RELEASE_TAG" --title "Chat Local (último APK debug)" --notes "$NOTES" --prerelease
+          else
+            gh release create "$RELEASE_TAG" "$ASSET_PATH" \
+              --title "Chat Local (último APK debug)" \
+              --notes "$NOTES" \
+              --prerelease
+          fi
+
+      - name: Limpiar artefactos antiguos de Actions
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          gh api --paginate "repos/${{ github.repository }}/actions/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.expired == false and ((.name | startswith("ChatLocal-lint-report-")) or (.name | startswith("ChatLocal-debug-apk-")))) | .id' | \
+          while read -r id; do
+            [ -n "$id" ] && gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id" >/dev/null 2>&1 || true
+          done
 
       - name: Upload Debug APK Artifact
+        continue-on-error: true
         uses: actions/upload-artifact@v5
         with:
           name: ChatLocal-debug-apk-${{ github.run_number }}
           path: app/build/outputs/apk/debug/*.apk
-          retention-days: 30
+          retention-days: 1
