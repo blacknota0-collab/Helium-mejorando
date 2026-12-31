@@ -100,6 +100,8 @@ fun ToolsScreen(
 ) {
     var showGallery by remember { androidx.compose.runtime.mutableStateOf(false) }
     if (showGallery) com.example.ui.screens.media.AppGalleryDialog { showGallery = false }
+    var showAiGroup by remember { androidx.compose.runtime.mutableStateOf(false) }
+    if (showAiGroup) com.example.ui.screens.aigroup.AiGroupChatDialog { showAiGroup = false }
     val extra = LocalChatColors.current
     val previewHero = if (LocalInspectionMode.current) painterResource(R.drawable.img_hero_local_ai) else null
 
@@ -235,6 +237,11 @@ fun ToolsScreen(
                     badgeIsWarning = false,
                 ) {
                     viewModel.openSafeSearch()
+                },
+            )
+            add(
+                BentoTool("Grupo de IA", "Una o todas a la vez", Icons.Outlined.CloudDone) {
+                    showAiGroup = true
                 },
             )
             add(
