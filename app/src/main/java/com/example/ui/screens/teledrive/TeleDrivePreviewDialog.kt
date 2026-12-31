@@ -3,6 +3,7 @@ package com.example.ui.screens.teledrive
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,9 +12,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
@@ -26,6 +32,7 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,9 +57,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -61,11 +71,17 @@ import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.example.data.teledrive.ExplorerFileCategory
 import com.example.data.teledrive.ExplorerFileItem
+import com.example.data.teledrive.TeleDriveDrivePrefs
 import com.example.data.teledrive.TeleDriveValidators
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private const val MAX_TEXT_PREVIEW_BYTES = 256 * 1024
+private const val MAX_CSV_ROWS = 120
 
 @Composable
 internal fun TeleDrivePreviewDialog(
@@ -75,18 +91,223 @@ internal fun TeleDrivePreviewDialog(
     onShare: () -> Unit,
 ) {
     val fileReady = item.localPath.isNotBlank() && File(item.localPath).exists()
-    if (fileReady && item.category == ExplorerFileCategory.PHOTO) {
-        PhotoFullPreviewDialog(item = item, onDismiss = onDismiss, onOpenExternal = onOpenExternal, onShare = onShare)
-    } else if (fileReady && item.category == ExplorerFileCategory.VIDEO) {
-        VideoFullPreviewDialog(item = item, onDismiss = onDismiss, onOpenExternal = onOpenExternal, onShare = onShare)
-    } else {
-        FilePropertiesDialog(
-            item = item,
-            fileReady = fileReady,
-            onDismiss = onDismiss,
-            onOpenExternal = onOpenExternal,
-            onShare = onShare,
-        )
+    when {
+        fileReady && item.category == ExplorerFileCategory.PHOTO -> {
+            PhotoFullPreviewDialog(item = item, onDismiss = onDismiss, onOpenExternal = onOpenExternal, onShare = onShare)
+        }
+        fileReady && item.category == ExplorerFileCategory.VIDEO -> {
+            VideoFullPreviewDialog(item = item, onDismiss = onDismiss, onOpenExternal = onOpenExternal, onShare = onShare)
+        }
+        fileReady && TeleDriveDrivePrefs.isCsvFile(item.fileName, item.mimeType) -> {
+            CsvTablePreviewDialog(item = item, onDismiss = onDismiss, onOpenExternal = onOpenExternal, onShare = onShare)
+        }
+        fileReady && TeleDriveDrivePrefs.isCodeOrTextFile(item.fileName, item.mimeType) -> {
+            CodeTextPreviewDialog(item = item, onDismiss = onDismiss, onOpenExternal = onOpenExternal, onShare = onShare)
+        }
+        else -> {
+            FilePropertiesDialog(
+                item = item,
+                fileReady = fileReady,
+                onDismiss = onDismiss,
+                onOpenExternal = onOpenExternal,
+                onShare = onShare,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CodeTextPreviewDialog(
+    item: ExplorerFileItem,
+    onDismiss: () -> Unit,
+    onOpenExternal: () -> Unit,
+    onShare: () -> Unit,
+) {
+    var lines by remember(item.localPath) { mutableStateOf<List<String>>(emptyList()) }
+    var truncated by remember(item.localPath) { mutableStateOf(false) }
+
+    LaunchedEffect(item.localPath) {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val f = File(item.localPath)
+                truncated = f.length() > MAX_TEXT_PREVIEW_BYTES
+                val raw = f.inputStream().use { ins ->
+                    val buf = ByteArray(MAX_TEXT_PREVIEW_BYTES)
+                    val read = ins.read(buf)
+                    if (read <= 0) "" else String(buf, 0, read, Charsets.UTF_8)
+                }
+                lines = raw.split('\n').take(2000)
+            }.onFailure {
+                lines = listOf("No se pudo leer la vista previa del archivo.")
+            }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+            modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                PreviewHeaderBar(
+                    title = item.fileName,
+                    subtitle = "${TeleDriveValidators.formatBytes(item.sizeBytes)} · ${lines.size} líneas" +
+                        if (truncated) " (vista parcial)" else "",
+                    onDismiss = onDismiss,
+                    onShare = onShare,
+                    onOpenExternal = onOpenExternal,
+                )
+                HorizontalDivider()
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(vertical = 8.dp),
+                ) {
+                    itemsIndexed(lines) { index, line ->
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 1.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Text(
+                                text = (index + 1).toString().padStart(4, ' '),
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 12.sp,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                modifier = Modifier.width(42.dp),
+                            )
+                            Text(
+                                text = line.ifEmpty { " " },
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 12.sp,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CsvTablePreviewDialog(
+    item: ExplorerFileItem,
+    onDismiss: () -> Unit,
+    onOpenExternal: () -> Unit,
+    onShare: () -> Unit,
+) {
+    var rows by remember(item.localPath) { mutableStateOf<List<List<String>>>(emptyList()) }
+    LaunchedEffect(item.localPath) {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                File(item.localPath).bufferedReader(Charsets.UTF_8).useLines { seq ->
+                    rows = seq.take(MAX_CSV_ROWS).map { TeleDriveDrivePrefs.parseCsvLine(it) }.toList()
+                }
+            }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                PreviewHeaderBar(
+                    title = item.fileName,
+                    subtitle = "${TeleDriveValidators.formatBytes(item.sizeBytes)} · Tabla CSV (${rows.size} filas)",
+                    onDismiss = onDismiss,
+                    onShare = onShare,
+                    onOpenExternal = onOpenExternal,
+                )
+                HorizontalDivider()
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .horizontalScroll(rememberScrollState()),
+                ) {
+                    itemsIndexed(rows) { rIdx, cols ->
+                        Row(
+                            modifier = Modifier
+                                .background(
+                                    when {
+                                        rIdx == 0 -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                        rIdx % 2 == 0 -> MaterialTheme.colorScheme.surfaceContainerLow
+                                        else -> MaterialTheme.colorScheme.surface
+                                    },
+                                )
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            cols.forEach { cell ->
+                                Text(
+                                    text = cell.ifEmpty { "—" },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = if (rIdx == 0) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.width(128.dp),
+                                )
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewHeaderBar(
+    title: String,
+    subtitle: String,
+    onDismiss: () -> Unit,
+    onShare: () -> Unit,
+    onOpenExternal: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onDismiss) {
+            Icon(Icons.Outlined.Close, contentDescription = "Cerrar vista previa")
+        }
+        Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+        IconButton(onClick = onShare) {
+            Icon(Icons.Outlined.Share, contentDescription = "Compartir")
+        }
+        IconButton(onClick = onOpenExternal) {
+            Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Abrir con…")
+        }
     }
 }
 
@@ -104,11 +325,7 @@ private fun PhotoFullPreviewDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black),
-        ) {
+        Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
             AsyncImage(
                 model = File(item.localPath),
                 contentDescription = item.fileName,
@@ -133,6 +350,7 @@ private fun PhotoFullPreviewDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Color.Black.copy(alpha = 0.55f))
+                    .statusBarsPadding()
                     .padding(horizontal = 8.dp, vertical = 10.dp)
                     .align(Alignment.TopCenter),
                 verticalAlignment = Alignment.CenterVertically,
@@ -180,32 +398,22 @@ private fun VideoFullPreviewDialog(
             playWhenReady = true
         }
     }
-    DisposableEffect(player) {
-        onDispose { player.release() }
-    }
+    DisposableEffect(player) { onDispose { player.release() } }
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black),
-        ) {
+        Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
             AndroidView(
-                factory = { ctx ->
-                    PlayerView(ctx).apply {
-                        this.player = player
-                        useController = true
-                    }
-                },
+                factory = { ctx -> PlayerView(ctx).apply { this.player = player; useController = true } },
                 modifier = Modifier.fillMaxSize(),
             )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Color.Black.copy(alpha = 0.55f))
+                    .statusBarsPadding()
                     .padding(horizontal = 8.dp, vertical = 10.dp)
                     .align(Alignment.TopCenter),
                 verticalAlignment = Alignment.CenterVertically,
@@ -247,11 +455,7 @@ private fun FilePropertiesDialog(
     onShare: () -> Unit,
 ) {
     val dateLabel = remember(item.dateMs) {
-        if (item.dateMs > 0L) {
-            SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()).format(Date(item.dateMs))
-        } else {
-            "—"
-        }
+        if (item.dateMs > 0L) SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()).format(Date(item.dateMs)) else "—"
     }
     val icon = when (item.category) {
         ExplorerFileCategory.AUDIO -> Icons.Outlined.AudioFile
@@ -264,25 +468,11 @@ private fun FilePropertiesDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                ) {
-                    Icon(
-                        icon,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(8.dp).size(22.dp),
-                    )
+                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                    Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.padding(8.dp).size(22.dp))
                 }
                 Spacer(Modifier.width(10.dp))
-                Text(
-                    item.fileName,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Text(item.fileName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         },
         text = {
@@ -297,18 +487,9 @@ private fun FilePropertiesDialog(
                 if (item.isDangerousExtension) {
                     Spacer(Modifier.height(4.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Outlined.WarningAmber,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(16.dp),
-                        )
+                        Icon(Icons.Outlined.WarningAmber, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(
-                            "Archivo ejecutable/instalable: revísalo antes de abrirlo.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
+                        Text("Archivo ejecutable/instalable: revísalo antes de abrirlo.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                     }
                 }
                 if (fileReady) {
@@ -330,26 +511,14 @@ private fun FilePropertiesDialog(
                 }
             }
         },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Cerrar") }
-        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
     )
 }
 
 @Composable
 private fun PropertyRow(label: String, value: String) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(72.dp),
-        )
-        Text(
-            value,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
-        )
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(72.dp))
+        Text(value, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
     }
 }

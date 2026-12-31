@@ -98,6 +98,7 @@ import com.example.ui.viewmodel.MainUiState
 import com.example.ui.viewmodel.SourcePurpose
 import com.example.ui.viewmodel.ToolOverlay
 import com.example.ui.viewmodel.cleanStorage
+import com.example.ui.viewmodel.openFileManager
 import com.example.ui.viewmodel.openTeleDrive
 import com.example.ui.viewmodel.refreshImageDiagnostics
 import com.example.ui.viewmodel.sendSharedTextToImageStudio
@@ -619,6 +620,7 @@ fun ToolOverlayHost(
                 hasLocalModel = state.isModelPresent,
                 viewModel = viewModel,
                 onBack = { viewModel.dismissOverlay() },
+                onOpenFileManager = { viewModel.openFileManager() },
             )
 
             ToolOverlay.FileManager -> FileManagerView(
