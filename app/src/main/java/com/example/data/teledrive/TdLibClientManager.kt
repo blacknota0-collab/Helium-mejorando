@@ -112,10 +112,18 @@ class TdLibClientManager private constructor() {
             val clientClass = Class.forName("org.drinkless.tdlib.Client")
             val resultHandlerCls = Class.forName("org.drinkless.tdlib.Client\$ResultHandler")
             val exceptionHandlerCls = Class.forName("org.drinkless.tdlib.Client\$ExceptionHandler")
-            val tdObjectCls = Class.forName("org.drinkless.tdlib.TdApi\$Object")
+            val tdFunctionCls = runCatching {
+                Class.forName("org.drinkless.tdlib.TdApi\$Function")
+            }.getOrNull()
 
             resultHandlerInterface = resultHandlerCls
-            sendMethod = clientClass.getMethod("send", tdObjectCls, resultHandlerCls)
+            sendMethod = tdFunctionCls?.let { fnCls ->
+                runCatching { clientClass.getMethod("send", fnCls, resultHandlerCls) }.getOrNull()
+            } ?: clientClass.methods.firstOrNull { m ->
+                m.name == "send" &&
+                    m.parameterCount == 2 &&
+                    resultHandlerCls.isAssignableFrom(m.parameterTypes[1])
+            } ?: error("No se encontró Client.send(TdApi.Function, ResultHandler) en la versión de TDLib.")
 
             val updateHandler = Proxy.newProxyInstance(
                 resultHandlerCls.classLoader,
@@ -400,14 +408,13 @@ class TdLibClientManager private constructor() {
             setField(req, "deviceModel", Build.MODEL.ifBlank { "Android" })
             setField(req, "systemVersion", "Android ${Build.VERSION.RELEASE}")
             setField(req, "applicationVersion", "1.0")
-            sendFireAndForget(req, TeleDriveBucket.AUTH)
+            sendFireAndForget(req, TeleDriveBucket.AUTH) { keyBytes.fill(0) }
         } catch (t: Throwable) {
+            keyBytes.fill(0)
             _status.value = _status.value.copy(
                 authState = TdAuthState.ERROR,
                 statusMessage = NetworkShield.scrubSensitiveTokens(t.message ?: "Error al configurar TDLib."),
             )
-        } finally {
-            keyBytes.fill(0)
         }
     }
 
@@ -418,8 +425,8 @@ class TdLibClientManager private constructor() {
             val reqCls = Class.forName("org.drinkless.tdlib.TdApi\$CheckDatabaseEncryptionKey")
             val req = reqCls.getDeclaredConstructor().newInstance()
             setField(req, "encryptionKey", keyBytes)
-            sendFireAndForget(req, TeleDriveBucket.AUTH)
-        } finally {
+            sendFireAndForget(req, TeleDriveBucket.AUTH) { keyBytes.fill(0) }
+        } catch (_: Throwable) {
             keyBytes.fill(0)
         }
     }
@@ -429,16 +436,34 @@ class TdLibClientManager private constructor() {
         return runCatching { Base64.decode(b64, Base64.NO_WRAP) }.getOrElse { ByteArray(32) }
     }
 
-    private fun sendFireAndForget(requestObj: Any, bucket: TeleDriveBucket) {
-        val client = clientInstance ?: return
-        val send = sendMethod ?: return
-        val handlerCls = resultHandlerInterface ?: return
+    private fun sendFireAndForget(
+        requestObj: Any,
+        bucket: TeleDriveBucket,
+        onComplete: () -> Unit = {},
+    ) {
+        val client = clientInstance ?: run {
+            onComplete()
+            return
+        }
+        val send = sendMethod ?: run {
+            onComplete()
+            return
+        }
+        val handlerCls = resultHandlerInterface ?: run {
+            onComplete()
+            return
+        }
         val callback = Proxy.newProxyInstance(handlerCls.classLoader, arrayOf(handlerCls)) { _, m, args ->
             if (m.name == "onResult" && args != null && args.isNotEmpty()) {
-                val res = args[0]
-                if (res != null && res.javaClass.name == "org.drinkless.tdlib.TdApi\$Error") {
-                    val msg = (getField(res, "message") as? String).orEmpty()
-                    handleTdError(msg, bucket)
+                try {
+                    val res = args[0]
+                    if (res != null && res.javaClass.name == "org.drinkless.tdlib.TdApi\$Error") {
+                        val msg = (getField(res, "message") as? String).orEmpty()
+                        val clean = handleTdError(msg, bucket)
+                        _status.value = _status.value.copy(statusMessage = clean)
+                    }
+                } finally {
+                    onComplete()
                 }
             }
             null

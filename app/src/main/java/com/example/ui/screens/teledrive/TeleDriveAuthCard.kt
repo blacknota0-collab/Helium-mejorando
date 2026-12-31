@@ -248,7 +248,7 @@ internal fun TeleDriveAuthCard(
                 else -> Unit
             }
 
-            if (!actionFeedback.isNullOrBlank()) {
+            if (!actionFeedback.isNullOrBlank() && actionFeedback != helperText) {
                 Text(
                     actionFeedback,
                     style = MaterialTheme.typography.bodySmall,
