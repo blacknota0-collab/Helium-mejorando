@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -96,6 +98,8 @@ fun ToolsScreen(
     modifier: Modifier = Modifier,
     onOpenAgentGenerator: (() -> Unit)? = null,
 ) {
+    var showGallery by remember { androidx.compose.runtime.mutableStateOf(false) }
+    if (showGallery) com.example.ui.screens.media.AppGalleryDialog { showGallery = false }
     val extra = LocalChatColors.current
     val previewHero = if (LocalInspectionMode.current) painterResource(R.drawable.img_hero_local_ai) else null
 
@@ -231,6 +235,11 @@ fun ToolsScreen(
                     badgeIsWarning = false,
                 ) {
                     viewModel.openSafeSearch()
+                },
+            )
+            add(
+                BentoTool("Galería", "Fotos, videos y música", Icons.Outlined.FolderOpen) {
+                    showGallery = true
                 },
             )
             add(

@@ -54,8 +54,9 @@ object TeleDriveFileStager {
             val cleanName = sanitizeFileName(rawName)
             val mimeType = resolver.getType(uri)?.trim()?.takeIf { it.isNotEmpty() } ?: "application/octet-stream"
             val stagingDir = File(context.applicationContext.cacheDir, STAGING_DIR_NAME).apply { mkdirs() }
-            val safeTargetName = "${UUID.randomUUID().toString().take(8)}_$cleanName"
-            val targetFile = File(stagingDir, safeTargetName)
+            // Subcarpeta única: así Telegram recibe el nombre original, sin prefijo.
+            val uniqueDir = File(stagingDir, UUID.randomUUID().toString()).apply { mkdirs() }
+            val targetFile = File(uniqueDir, cleanName)
             ensureInsideDir(stagingDir, targetFile)
 
             val digest = MessageDigest.getInstance("SHA-256")
@@ -123,7 +124,9 @@ object TeleDriveFileStager {
             val baseCanonical = stagingDir.canonicalPath + File.separator
             val fileCanonical = file.canonicalPath
             if (fileCanonical.startsWith(baseCanonical) && file.exists()) {
-                file.delete()
+                val deleted = file.delete()
+                file.parentFile?.takeIf { it.canonicalPath != stagingDir.canonicalPath }?.delete()
+                deleted
             } else {
                 false
             }
@@ -140,7 +143,7 @@ object TeleDriveFileStager {
         val cutoff = System.currentTimeMillis() - maxAgeMs
         var deleted = 0
         stagingDir.listFiles()?.forEach { file ->
-            if (file.isFile && file.lastModified() < cutoff && file.delete()) {
+            if (file.lastModified() < cutoff && file.deleteRecursively()) {
                 deleted++
             }
         }

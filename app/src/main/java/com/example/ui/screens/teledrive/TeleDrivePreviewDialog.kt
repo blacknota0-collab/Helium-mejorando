@@ -92,11 +92,10 @@ internal fun TeleDrivePreviewDialog(
 ) {
     val fileReady = item.localPath.isNotBlank() && File(item.localPath).exists()
     when {
-        fileReady && item.category == ExplorerFileCategory.PHOTO -> {
-            PhotoFullPreviewDialog(item = item, onDismiss = onDismiss, onOpenExternal = onOpenExternal, onShare = onShare)
-        }
-        fileReady && item.category == ExplorerFileCategory.VIDEO -> {
-            VideoFullPreviewDialog(item = item, onDismiss = onDismiss, onOpenExternal = onOpenExternal, onShare = onShare)
+        fileReady && (item.category == ExplorerFileCategory.PHOTO ||
+            item.category == ExplorerFileCategory.VIDEO ||
+            item.category == ExplorerFileCategory.AUDIO) -> {
+            com.example.ui.screens.media.MediaViewerDialog(item, onDismiss)
         }
         fileReady && TeleDriveDrivePrefs.isCsvFile(item.fileName, item.mimeType) -> {
             CsvTablePreviewDialog(item = item, onDismiss = onDismiss, onOpenExternal = onOpenExternal, onShare = onShare)

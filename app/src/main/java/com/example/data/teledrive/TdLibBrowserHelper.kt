@@ -189,7 +189,6 @@ object LocalAppFilesScanner {
             File(appCtx.filesDir, "fotos") to "Fotos del chat",
             File(appCtx.filesDir, "docs") to "Documentos del chat",
             File(appCtx.filesDir, "teledrive_exports") to "Descargas TeleDrive",
-            File(appCtx.cacheDir, "teledrive_staging") to "Cola de subida",
             File(appCtx.filesDir, "teledrive_tdlib/documents") to "Caché TD · Docs",
             File(appCtx.filesDir, "teledrive_tdlib/videos") to "Caché TD · Videos",
             File(appCtx.filesDir, "teledrive_tdlib/photos") to "Caché TD · Fotos",
@@ -221,7 +220,7 @@ object LocalAppFilesScanner {
                 )
             }
         }
-        return result.sortedByDescending { it.dateMs }
+        return result.sortedByDescending { it.dateMs }.distinctBy { it.fileName to it.sizeBytes }
     }
 }
 
