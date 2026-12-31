@@ -86,6 +86,7 @@ import com.example.ui.screens.conceptmap.ConceptMapConfigDialog
 import com.example.ui.screens.conceptmap.ConceptMapViewerOverlay
 import com.example.data.security.SafetyRiskLevel
 import com.example.data.security.WebSafetyGuard
+import com.example.ui.screens.files.FileManagerView
 import com.example.ui.screens.search.SafeSearchView
 import com.example.ui.screens.teledrive.TeleDriveView
 import com.example.ui.screens.video.VideoStudioView
@@ -97,6 +98,7 @@ import com.example.ui.viewmodel.MainUiState
 import com.example.ui.viewmodel.SourcePurpose
 import com.example.ui.viewmodel.ToolOverlay
 import com.example.ui.viewmodel.cleanStorage
+import com.example.ui.viewmodel.openTeleDrive
 import com.example.ui.viewmodel.refreshImageDiagnostics
 import com.example.ui.viewmodel.sendSharedTextToImageStudio
 import kotlinx.coroutines.Dispatchers
@@ -617,6 +619,11 @@ fun ToolOverlayHost(
                 hasLocalModel = state.isModelPresent,
                 viewModel = viewModel,
                 onBack = { viewModel.dismissOverlay() },
+            )
+
+            ToolOverlay.FileManager -> FileManagerView(
+                onBack = { viewModel.dismissOverlay() },
+                onOpenTeleDrive = { viewModel.openTeleDrive() },
             )
 
             is ToolOverlay.ModelStatus -> {

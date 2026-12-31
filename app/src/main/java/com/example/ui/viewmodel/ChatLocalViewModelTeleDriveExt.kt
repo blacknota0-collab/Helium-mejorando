@@ -11,6 +11,13 @@ fun ChatLocalViewModel.openTeleDrive() {
     }
 }
 
+/** Opens the standalone minimalist File Manager directly from Herramientas. */
+fun ChatLocalViewModel.openFileManager() {
+    _uiState.update { cur ->
+        cur.copy(toolOverlay = ToolOverlay.FileManager)
+    }
+}
+
 /** Reuses the single in-RAM LocalInferenceEngine as the automatic offline fallback for AiFallbackRouter. */
 suspend fun ChatLocalViewModel.runLocalAiForRouter(
     systemPrompt: String,

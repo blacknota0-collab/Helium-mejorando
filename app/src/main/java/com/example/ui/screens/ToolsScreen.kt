@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.FitnessCenter
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.FormatListNumbered
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.ImageSearch
@@ -71,6 +72,7 @@ import com.example.ui.viewmodel.ChatLocalViewModel
 import com.example.ui.viewmodel.DocPurpose
 import com.example.ui.viewmodel.MainUiState
 import com.example.ui.viewmodel.SourcePurpose
+import com.example.ui.viewmodel.openFileManager
 import com.example.ui.viewmodel.openSafeSearch
 import com.example.ui.viewmodel.openTeleDrive
 import com.example.ui.viewmodel.openVideoStudio
@@ -229,6 +231,17 @@ fun ToolsScreen(
                     badgeIsWarning = false,
                 ) {
                     viewModel.openSafeSearch()
+                },
+            )
+            add(
+                BentoTool(
+                    "Gestor de archivos",
+                    "Local, nube y ZIP",
+                    Icons.Outlined.FolderOpen,
+                    badge = "Nuevo",
+                    badgeIsWarning = false,
+                ) {
+                    viewModel.openFileManager()
                 },
             )
             add(

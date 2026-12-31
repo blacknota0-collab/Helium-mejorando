@@ -41,6 +41,7 @@ import com.example.ui.viewmodel.ChatLocalViewModel
 import com.example.ui.viewmodel.MainTab
 import com.example.ui.viewmodel.UiEvent
 import com.example.ui.viewmodel.exportBackupZip
+import com.example.ui.viewmodel.openFileManager
 import com.example.ui.viewmodel.restoreBackup
 import com.example.ui.viewmodel.setBackupFolder
 
@@ -481,6 +482,10 @@ override fun onDestroy() {
             "atajo.estudio" -> {
                 intent.action = Intent.ACTION_MAIN
                 viewModel.openImageStudio()
+            }
+            "atajo.archivos" -> {
+                intent.action = Intent.ACTION_MAIN
+                viewModel.openFileManager()
             }
             Intent.ACTION_SEND -> {
                 @Suppress("DEPRECATION")
