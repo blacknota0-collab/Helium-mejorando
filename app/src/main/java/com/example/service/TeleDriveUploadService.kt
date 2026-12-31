@@ -10,22 +10,22 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.example.R
+import com.example.data.security.NetworkShield
+import com.example.data.teledrive.TdAuthState
+import com.example.data.teledrive.TdLibClientManager
 import com.example.data.teledrive.TeleDriveDatabase
 import com.example.data.teledrive.TeleDriveFileStager
+import com.example.data.teledrive.TeleDriveUploadStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Main-process ForegroundService (`dataSync`) ready for verified TDLib background uploads.
- *
- * Android 14/15 safeguards:
- * - Overrides `onTimeout(startId, fgsType)` to gracefully pause active jobs and call `stopSelf()`
- *   before the 6-hour `dataSync` quota triggers a system crash.
- * - Uses a silent low-importance notification channel (`IMPORTANCE_LOW`).
- * - Runs in the main process (not `:ai_worker`) so TDLib SQLite DB locks are never duplicated.
+ * Main-process ForegroundService (`dataSync`) executing TeleDrive's FIFO upload queue sequentially
+ * via [TdLibClientManager] while respecting anti-FLOOD_WAIT limits and Android 15's 6h quota.
  */
 class TeleDriveUploadService : Service() {
 
@@ -39,6 +39,7 @@ class TeleDriveUploadService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val targetChatId = intent?.getLongExtra(EXTRA_TARGET_CHAT_ID, 0L) ?: 0L
         val notification = buildNotification("Preparando cola segura de TeleDrive…")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
@@ -53,16 +54,56 @@ class TeleDriveUploadService : Service() {
         serviceScope.launch {
             TeleDriveFileStager.cleanupOrphanStagingFiles(applicationContext)
             val dao = TeleDriveDatabase.getInstance(applicationContext).teleDriveDao()
-            val pending = dao.getNextPendingJob()
-            if (pending == null) {
-                stopForeground(STOP_FOREGROUND_REMOVE)
+            val manager = TdLibClientManager.shared
+            val effectiveChatId = targetChatId.takeIf { it != 0L } ?: manager.status.value.selectedFolderChatId
+
+            if (manager.status.value.authState != TdAuthState.READY || effectiveChatId == 0L) {
+                notifyText("Cola segura lista — conecta TDLib y elige un canal destino.")
+                stopForeground(STOP_FOREGROUND_DETACH)
                 stopSelf(startId)
                 return@launch
             }
-            // No verified TDLib AAR is bundled yet, so keep jobs safely queued without faking uploads.
-            val note = buildNotification("Archivo listo en cola (${pending.displayName}) — esperando motor TDLib.")
-            getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, note)
-            stopForeground(STOP_FOREGROUND_DETACH)
+
+            while (true) {
+                val job = dao.getNextPendingJob() ?: break
+                val dest = job.targetChatId.takeIf { it != 0L } ?: effectiveChatId
+                dao.updateJobStatus(job.id, TeleDriveUploadStatus.UPLOADING.name, 0)
+                notifyText("Subiendo ${job.displayName}…")
+
+                val res = manager.uploadStagedFile(
+                    context = applicationContext,
+                    job = job,
+                    targetChatId = dest,
+                    onProgress = { pct ->
+                        serviceScope.launch {
+                            dao.updateJobStatus(job.id, TeleDriveUploadStatus.UPLOADING.name, pct)
+                        }
+                        notifyText("Subiendo ${job.displayName} ($pct%)")
+                    },
+                )
+
+                if (res.isSuccess) {
+                    dao.updateJobStatus(job.id, TeleDriveUploadStatus.COMPLETED.name, 100)
+                    // Conservative gap between consecutive sends to protect against Telegram bans.
+                    delay(1_600L)
+                } else {
+                    val err = NetworkShield.scrubSensitiveTokens(res.exceptionOrNull()?.message ?: "Error al subir")
+                    val pausedByFlood = err.contains("FLOOD_WAIT", ignoreCase = true) ||
+                        err.contains("anti-baneo", ignoreCase = true)
+                    val nextStatus = if (pausedByFlood) {
+                        TeleDriveUploadStatus.PAUSED_FLOOD_WAIT
+                    } else {
+                        TeleDriveUploadStatus.FAILED
+                    }
+                    dao.updateJobStatus(job.id, nextStatus.name, 0, err)
+                    if (pausedByFlood) {
+                        notifyText(err)
+                        break
+                    }
+                }
+            }
+
+            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf(startId)
         }
         return START_NOT_STICKY
@@ -83,10 +124,13 @@ class TeleDriveUploadService : Service() {
         super.onDestroy()
     }
 
+    private fun notifyText(text: String) {
+        getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, buildNotification(text))
+    }
+
     private fun ensureChannel() {
         val mgr = getSystemService(NotificationManager::class.java) ?: return
-        val existing = mgr.getNotificationChannel(CHANNEL_ID)
-        if (existing == null) {
+        if (mgr.getNotificationChannel(CHANNEL_ID) == null) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 "Transferencias TeleDrive",
@@ -111,6 +155,7 @@ class TeleDriveUploadService : Service() {
     }
 
     companion object {
+        const val EXTRA_TARGET_CHAT_ID = "target_chat_id"
         private const val CHANNEL_ID = "teledrive_sync_channel"
         private const val NOTIFICATION_ID = 4208
     }

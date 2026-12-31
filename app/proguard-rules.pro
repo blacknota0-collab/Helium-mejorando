@@ -39,6 +39,10 @@
 -keep class com.example.TrabajoService { *; }
 -keep class com.example.PreguntarActivity { *; }
 -keep class com.example.ChatLocalTileService { *; }
+-keep class com.example.service.TeleDriveUploadService { *; }
+-keep class com.example.data.teledrive.** { *; }
+-keep class org.drinkless.tdlib.** { *; }
+-dontwarn org.drinkless.tdlib.**
 
 # Strip verbose/debug/info logs in release builds to avoid String allocations & I/O
 -assumenosideeffects class android.util.Log {

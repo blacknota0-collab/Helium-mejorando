@@ -167,6 +167,11 @@ dependencies {
   implementation(libs.androidx.media3.ui)
   implementation(libs.jsoup)
 
+  // Verified official TDLib AAR (downloaded & SHA-256 verified by GitHub Actions from Release tdlib-arm64)
+  if (file("libs/tdlib.aar").exists()) {
+    implementation(files("libs/tdlib.aar"))
+  }
+
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)

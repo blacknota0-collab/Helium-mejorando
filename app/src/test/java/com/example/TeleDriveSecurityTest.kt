@@ -3,6 +3,7 @@ package com.example
 import com.example.data.ai.cloud.AiFallbackRouter
 import com.example.data.ai.cloud.CloudAiProvider
 import com.example.data.ai.cloud.CloudChatMessage
+import com.example.data.teledrive.TdLibFloodParser
 import com.example.data.teledrive.TeleDriveBucket
 import com.example.data.teledrive.TeleDriveFileStager
 import com.example.data.teledrive.TeleDriveRateLimiter
@@ -92,5 +93,13 @@ class TeleDriveSecurityTest {
         assertEquals(AiFallbackRouter.MAX_HISTORY_MESSAGES, mapped.size)
         assertTrue(mapped.any { it.role == "assistant" && !it.content.startsWith("[") })
         assertTrue(mapped.any { it.role == "user" && it.content.startsWith("[Ana]:") })
+    }
+
+    @Test
+    fun parsesTdLibFloodWaitMessages() {
+        assertEquals(42L, TdLibFloodParser.parseFloodWaitSeconds("Too Many Requests: retry after 42"))
+        assertEquals(120L, TdLibFloodParser.parseFloodWaitSeconds("FLOOD_WAIT_120"))
+        assertNull(TdLibFloodParser.parseFloodWaitSeconds("PHONE_NUMBER_INVALID"))
+        assertNull(TdLibFloodParser.parseFloodWaitSeconds(""))
     }
 }

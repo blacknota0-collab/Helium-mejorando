@@ -74,6 +74,34 @@ jobs:
           ls -lh app/src/main/jniLibs/arm64-v8a/
           ls -lh app/src/main/assets/qnnlibs/
 
+      - name: Bundle verified official TDLib (arm64-v8a) from Release tdlib-arm64
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if gh release view tdlib-arm64 --repo "$GH_REPO" >/dev/null 2>&1; then
+            TMP_TD=$(mktemp -d)
+            gh release download tdlib-arm64 \
+              --repo "$GH_REPO" \
+              --pattern "tdlib-arm64.aar" \
+              --pattern "SHA256SUMS.txt" \
+              --dir "$TMP_TD"
+            if [ ! -f "$TMP_TD/tdlib-arm64.aar" ] || [ ! -f "$TMP_TD/SHA256SUMS.txt" ]; then
+              echo "::error::La release tdlib-arm64 no contiene tdlib-arm64.aar o SHA256SUMS.txt."
+              exit 1
+            fi
+            (cd "$TMP_TD" && grep "tdlib-arm64.aar$" SHA256SUMS.txt | sha256sum -c -)
+            unzip -l "$TMP_TD/tdlib-arm64.aar" | grep "jni/arm64-v8a/libtdjni.so"
+            mkdir -p app/libs
+            cp "$TMP_TD/tdlib-arm64.aar" app/libs/tdlib.aar
+            rm -rf "$TMP_TD"
+            ls -lh app/libs/tdlib.aar
+            echo "TDLib oficial verificado con SHA-256 e incluido en app/libs/tdlib.aar."
+          else
+            echo "::warning::No se encontró la release tdlib-arm64 todavía; compilando APK sin TDLib."
+          fi
+
       - name: Build Debug APK
         run: |
           set -o pipefail

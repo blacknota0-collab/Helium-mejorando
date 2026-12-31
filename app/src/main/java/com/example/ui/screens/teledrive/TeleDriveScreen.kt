@@ -52,18 +52,23 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import android.content.Intent
+import androidx.core.content.ContextCompat
 import com.example.data.ai.cloud.AiFallbackRouter
 import com.example.data.ai.cloud.CloudAiProvider
 import com.example.data.ai.cloud.CloudChatMessage
 import com.example.data.security.NetworkShield
-import com.example.data.teledrive.TdLibDetector
+import com.example.data.teledrive.TdLibClientManager
+import com.example.data.teledrive.TdLibStatusSnapshot
 import com.example.data.teledrive.TeleDriveDatabase
 import com.example.data.teledrive.TeleDriveFileStager
+import com.example.data.teledrive.TeleDriveFolderEntity
 import com.example.data.teledrive.TeleDriveRateLimiter
 import com.example.data.teledrive.TeleDriveUploadJobEntity
 import com.example.data.teledrive.TeleDriveUploadStatus
 import com.example.data.teledrive.TeleDriveValidators
 import com.example.data.teledrive.TeleDriveVault
+import com.example.service.TeleDriveUploadService
 import com.example.data.util.BiometricAuthHelper
 import com.example.ui.screens.video.encontrarActivity
 import com.example.ui.theme.LocalChatColors
@@ -108,6 +113,10 @@ fun TeleDriveView(
     var routerAttempts by remember { mutableStateOf<List<String>>(emptyList()) }
 
     val jobs by dao.observeUploadJobs().collectAsState(initial = emptyList())
+    val folders by dao.observeFolders().collectAsState(initial = emptyList())
+    val tdManager = remember { TdLibClientManager.shared }
+    val tdStatus by tdManager.status.collectAsState()
+    var tdFeedback by remember { mutableStateOf<String?>(null) }
     val biometricAvailable = remember(context) { BiometricAuthHelper.canUseNativeBiometricPrompt(context) }
 
     LaunchedEffect(Unit) {
@@ -253,14 +262,76 @@ fun TeleDriveView(
             ) {
                 when (selectedTab) {
                     0 -> TeleDriveCloudQueueTab(
-                        engineState = TdLibDetector.resolveState(vaultState.hasTelegramApiId && vaultState.hasTelegramApiHash),
+                        tdStatus = tdStatus,
+                        folders = folders,
+                        hasCredentials = vaultState.hasTelegramApiId && vaultState.hasTelegramApiHash,
                         dbKeyFingerprint = vaultState.tdLibDbKeyFingerprint,
+                        tdFeedback = tdFeedback,
                         rateAllowed = rateMetrics.allowedRequests,
                         rateThrottled = rateMetrics.throttledRequests,
                         floodHits = rateMetrics.floodWaitHits,
                         globalPauseSec = rateMetrics.globalPauseRemainingSec,
                         stagingStatus = stagingStatus,
                         jobs = jobs,
+                        onStartTdLib = {
+                            tdFeedback = null
+                            tdManager.startIfReady(context.applicationContext).onFailure {
+                                tdFeedback = NetworkShield.scrubSensitiveTokens(it.message.orEmpty())
+                            }
+                        },
+                        onSubmitPhone = { phone ->
+                            scope.launch {
+                                tdManager.submitPhoneNumber(phone).onFailure {
+                                    tdFeedback = NetworkShield.scrubSensitiveTokens(it.message.orEmpty())
+                                }
+                            }
+                        },
+                        onSubmitCode = { code ->
+                            scope.launch {
+                                tdManager.submitAuthCode(code).onFailure {
+                                    tdFeedback = NetworkShield.scrubSensitiveTokens(it.message.orEmpty())
+                                }
+                            }
+                        },
+                        onSubmitPassword = { pw ->
+                            scope.launch {
+                                tdManager.submitTwoFactorPassword(pw).onFailure {
+                                    tdFeedback = NetworkShield.scrubSensitiveTokens(it.message.orEmpty())
+                                }
+                            }
+                        },
+                        onRefreshFolders = {
+                            scope.launch {
+                                tdFeedback = "Cargando canales…"
+                                tdManager.loadChatsAndCacheFolders(context.applicationContext)
+                                    .onSuccess { list -> tdFeedback = "${list.size} chats/canales sincronizados." }
+                                    .onFailure { err -> tdFeedback = NetworkShield.scrubSensitiveTokens(err.message.orEmpty()) }
+                                rateMetrics = TeleDriveRateLimiter.shared.snapshot()
+                            }
+                        },
+                        onSelectFolder = { folder ->
+                            tdManager.selectFolder(folder.chatId, folder.title)
+                            tdFeedback = "Carpeta destino: ${folder.title}"
+                        },
+                        onStartUploadQueue = {
+                            val destId = tdStatus.selectedFolderChatId
+                            val intent = Intent(context, TeleDriveUploadService::class.java).apply {
+                                putExtra(TeleDriveUploadService.EXTRA_TARGET_CHAT_ID, destId)
+                            }
+                            runCatching {
+                                ContextCompat.startForegroundService(context, intent)
+                                tdFeedback = "Subida en segundo plano iniciada con límites anti-baneo."
+                            }.onFailure { err ->
+                                tdFeedback = NetworkShield.scrubSensitiveTokens(err.message.orEmpty())
+                            }
+                        },
+                        onLogOut = {
+                            scope.launch {
+                                tdManager.logOut().onFailure {
+                                    tdFeedback = NetworkShield.scrubSensitiveTokens(it.message.orEmpty())
+                                }
+                            }
+                        },
                         onStageFile = { filePicker.launch(arrayOf("*/*")) },
                         onCleanupStaging = {
                             scope.launch {
@@ -402,50 +473,46 @@ fun TeleDriveView(
 
 @Composable
 private fun TeleDriveCloudQueueTab(
-    engineState: com.example.data.teledrive.TdLibEngineState,
+    tdStatus: TdLibStatusSnapshot,
+    folders: List<TeleDriveFolderEntity>,
+    hasCredentials: Boolean,
     dbKeyFingerprint: String,
+    tdFeedback: String?,
     rateAllowed: Int,
     rateThrottled: Int,
     floodHits: Int,
     globalPauseSec: Long,
     stagingStatus: String?,
     jobs: List<TeleDriveUploadJobEntity>,
+    onStartTdLib: () -> Unit,
+    onSubmitPhone: (String) -> Unit,
+    onSubmitCode: (String) -> Unit,
+    onSubmitPassword: (String) -> Unit,
+    onRefreshFolders: () -> Unit,
+    onSelectFolder: (TeleDriveFolderEntity) -> Unit,
+    onStartUploadQueue: () -> Unit,
+    onLogOut: () -> Unit,
     onStageFile: () -> Unit,
     onCleanupStaging: () -> Unit,
     onDeleteJob: (TeleDriveUploadJobEntity) -> Unit,
 ) {
     val extra = LocalChatColors.current
 
-    // Honest engine status card
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, extra.border),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Security, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.width(8.dp))
-                Text(engineState.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            }
-            Text(
-                engineState.subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (dbKeyFingerprint.isNotBlank()) {
-                Text(
-                    "Bóveda Keystore activa · clave BD cifrada (••••$dbKeyFingerprint) · Servicio dataSync listo con pausa automática Android 15.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
+    TeleDriveAuthCard(
+        tdStatus = tdStatus,
+        folders = folders,
+        hasCredentials = hasCredentials,
+        dbKeyFingerprint = dbKeyFingerprint,
+        actionFeedback = tdFeedback,
+        onStartTdLib = onStartTdLib,
+        onSubmitPhone = onSubmitPhone,
+        onSubmitCode = onSubmitCode,
+        onSubmitPassword = onSubmitPassword,
+        onRefreshFolders = onRefreshFolders,
+        onSelectFolder = onSelectFolder,
+        onStartUploadQueue = onStartUploadQueue,
+        onLogOut = onLogOut,
+    )
 
     // Anti-ban metrics card
     Surface(

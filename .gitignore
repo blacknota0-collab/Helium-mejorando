@@ -20,6 +20,7 @@ debug.keystore.base64
 *.jks
 *.keystore
 *.p12
+app/libs/*.aar
 google-services.json
 build.log
 .android-preview/
