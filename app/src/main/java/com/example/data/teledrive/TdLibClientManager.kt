@@ -1,6 +1,7 @@
 package com.example.data.teledrive
 
 import android.content.Context
+import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.util.Base64
 import com.example.data.security.NetworkShield
@@ -496,7 +497,7 @@ class TdLibClientManager private constructor() {
         }
 
         val contentObj = buildInputMessageContent(file.absolutePath, job)
-            ?: return@withContext Result.failure(IllegalStateException("No se pudo construir el mensaje TDLib."))
+            .getOrElse { return@withContext Result.failure(it) }
 
         val waiter = CompletableDeferred<Result<Unit>>()
         val tracker = UploadTracker(file.absolutePath, waiter, onProgress)
@@ -555,28 +556,95 @@ class TdLibClientManager private constructor() {
         return (getField(fileObj, "id") as? Int) ?: 0
     }
 
-    private fun buildInputMessageContent(localPath: String, job: TeleDriveUploadJobEntity): Any? {
+    private fun buildInputMessageContent(localPath: String, job: TeleDriveUploadJobEntity): Result<Any> {
         return runCatching {
             val inputLocalCls = Class.forName("org.drinkless.tdlib.TdApi\$InputFileLocal")
             val inputLocal = inputLocalCls.getConstructor(String::class.java).newInstance(localPath)
             val captionText = TeleDrivePaths.buildUploadCaption(job.targetFolderPath, job.displayName)
             val captionObj = if (captionText.isNotBlank()) buildFormattedText(captionText) else null
+            val isVideo = job.mimeType.startsWith("video/", ignoreCase = true) ||
+                localPath.substringAfterLast('.', "").lowercase(Locale.ROOT) in VIDEO_EXTENSIONS
 
-            if (job.mimeType.startsWith("video/", ignoreCase = true)) {
+            if (isVideo) {
                 val vidCls = Class.forName("org.drinkless.tdlib.TdApi\$InputMessageVideo")
                 val vid = vidCls.getDeclaredConstructor().newInstance()
-                setField(vid, "video", inputLocal)
+                val (vWidth, vHeight, vDurSec) = readVideoMetadata(localPath)
+                val videoField = vidCls.getField("video")
+                if (videoField.type.isAssignableFrom(inputLocal.javaClass)) {
+                    // Older TDLib schema: InputMessageVideo.video is TdApi.InputFile
+                    videoField.set(vid, inputLocal)
+                } else {
+                    // Newer TDLib schema: InputMessageVideo.video is a wrapper struct (e.g. TdApi.InputVideo)
+                    val wrapper = buildInputMediaWrapper(
+                        wrapperCls = videoField.type,
+                        inputLocal = inputLocal,
+                        preferredFileField = "video",
+                    )
+                    if (vWidth > 0) setField(wrapper, "width", vWidth)
+                    if (vHeight > 0) setField(wrapper, "height", vHeight)
+                    if (vDurSec > 0) setField(wrapper, "duration", vDurSec)
+                    setField(wrapper, "supportsStreaming", true)
+                    setField(wrapper, "addedStickerFileIds", IntArray(0))
+                    videoField.set(vid, wrapper)
+                }
+                if (vWidth > 0) setField(vid, "width", vWidth)
+                if (vHeight > 0) setField(vid, "height", vHeight)
+                if (vDurSec > 0) setField(vid, "duration", vDurSec)
                 setField(vid, "supportsStreaming", true)
+                setField(vid, "addedStickerFileIds", IntArray(0))
                 if (captionObj != null) setField(vid, "caption", captionObj)
                 vid
             } else {
                 val docCls = Class.forName("org.drinkless.tdlib.TdApi\$InputMessageDocument")
                 val doc = docCls.getDeclaredConstructor().newInstance()
-                setField(doc, "document", inputLocal)
+                val docField = docCls.getField("document")
+                if (docField.type.isAssignableFrom(inputLocal.javaClass)) {
+                    docField.set(doc, inputLocal)
+                } else {
+                    val wrapper = buildInputMediaWrapper(
+                        wrapperCls = docField.type,
+                        inputLocal = inputLocal,
+                        preferredFileField = "document",
+                    )
+                    docField.set(doc, wrapper)
+                }
                 if (captionObj != null) setField(doc, "caption", captionObj)
                 doc
             }
-        }.getOrNull()
+        }
+    }
+
+    private fun buildInputMediaWrapper(
+        wrapperCls: Class<*>,
+        inputLocal: Any,
+        preferredFileField: String,
+    ): Any {
+        val wrapper = wrapperCls.getDeclaredConstructor().newInstance()
+        val preferred = runCatching { wrapperCls.getField(preferredFileField) }.getOrNull()
+        val targetField = if (preferred != null && preferred.type.isAssignableFrom(inputLocal.javaClass)) {
+            preferred
+        } else {
+            wrapperCls.fields.firstOrNull { it.type.isAssignableFrom(inputLocal.javaClass) }
+        } ?: error(
+            "No se encontró campo InputFile en ${wrapperCls.simpleName} para adjuntar el archivo.",
+        )
+        targetField.set(wrapper, inputLocal)
+        return wrapper
+    }
+
+    private fun readVideoMetadata(localPath: String): Triple<Int, Int, Int> {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(localPath)
+            val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+            val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+            val durMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            Triple(width, height, (durMs / 1000L).toInt().coerceAtLeast(0))
+        } catch (_: Throwable) {
+            Triple(0, 0, 0)
+        } finally {
+            runCatching { retriever.release() }
+        }
     }
 
     private fun buildFormattedText(text: String): Any? {
@@ -835,6 +903,7 @@ class TdLibClientManager private constructor() {
 
     companion object {
         const val TELEGRAM_SERVICE_CHAT_ID = 777000L
+        private val VIDEO_EXTENSIONS = setOf("mp4", "mkv", "mov", "webm", "avi", "m4v")
         val shared: TdLibClientManager by lazy { TdLibClientManager() }
     }
 }
