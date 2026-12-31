@@ -593,6 +593,7 @@ class TdLibClientManager private constructor() {
                 setField(vid, "supportsStreaming", true)
                 setField(vid, "addedStickerFileIds", IntArray(0))
                 if (captionObj != null) setField(vid, "caption", captionObj)
+                check(videoField.get(vid) != null) { "No se pudo adjuntar el video (${videoField.type.simpleName})." }
                 vid
             } else {
                 val docCls = Class.forName("org.drinkless.tdlib.TdApi\$InputMessageDocument")
@@ -606,9 +607,13 @@ class TdLibClientManager private constructor() {
                         inputLocal = inputLocal,
                         preferredFileField = "document",
                     )
+                    // Preserve original format & quality (.jpg, .png, .webp, .mp3, .zip, .rar, etc.)
+                    setField(wrapper, "disableContentTypeDetection", true)
                     docField.set(doc, wrapper)
                 }
+                setField(doc, "disableContentTypeDetection", true)
                 if (captionObj != null) setField(doc, "caption", captionObj)
+                check(docField.get(doc) != null) { "No se pudo adjuntar el documento (${docField.type.simpleName})." }
                 doc
             }
         }
