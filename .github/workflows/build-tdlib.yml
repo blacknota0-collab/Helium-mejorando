@@ -79,7 +79,17 @@ jobs:
           MIN_API: ${{ inputs.min_api }}
         run: |
           set -euo pipefail
+          # Más memoria virtual para el enlace
+          sudo fallocate -l 8G /swapfile_tdlib
+          sudo chmod 600 /swapfile_tdlib
+          sudo mkswap /swapfile_tdlib
+          sudo swapon /swapfile_tdlib
+          free -h
+
           cd td/example/android
+          # Sin símbolos de depuración: enlace mucho más ligero
+          sed -i 's/-DCMAKE_BUILD_TYPE=RelWithDebInfo/& -DCMAKE_C_FLAGS_RELWITHDEBINFO="-O2 -g0 -DNDEBUG" -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O2 -g0 -DNDEBUG"/' build-tdlib.sh
+          grep -q -- '-g0' build-tdlib.sh
           # Params: sdk, ndk, openssl_dir, stl, interface (""=Java JNI), min_api, abis
           ./build-tdlib.sh '' '' '' '' '' "$MIN_API" 'arm64-v8a'
           ls -lh tdlib/
