@@ -50,7 +50,9 @@ jobs:
           TDLIB_REF: ${{ inputs.tdlib_ref }}
         run: |
           set -euo pipefail
-          git clone --depth 1 --branch "$TDLIB_REF" https://github.com/tdlib/td.git td
+          git init -q td
+          git -C td fetch --depth 1 https://github.com/tdlib/td.git "$TDLIB_REF"
+          git -C td checkout -q FETCH_HEAD
           TDLIB_SHA=$(git -C td rev-parse HEAD)
           TDLIB_DATE=$(git -C td show -s --format=%ci HEAD)
           echo "TDLIB_SHA=$TDLIB_SHA" >> "$GITHUB_ENV"
@@ -114,12 +116,10 @@ jobs:
           fi
           echo "Compilando $(wc -l < "$AAR_WORK/sources.txt") fuentes Java de TDLib..."
           ANDROID_JAR=$(find td/example/android "${ANDROID_HOME:-/nonexistent}" -name "android.jar" 2>/dev/null | sort -V | tail -n1 || true)
-          if [ -n "$ANDROID_JAR" ]; then
-            echo "Usando classpath: $ANDROID_JAR"
-            javac -J-Xmx2g --release 11 -encoding UTF-8 -cp "$ANDROID_JAR" -d "$AAR_WORK/classes" @"$AAR_WORK/sources.txt"
-          else
-            javac -J-Xmx2g --release 11 -encoding UTF-8 -d "$AAR_WORK/classes" @"$AAR_WORK/sources.txt"
-          fi
+          ANNOTATION_JAR="$AAR_WORK/annotation.jar"
+          curl -fsSL -o "$ANNOTATION_JAR" https://maven.google.com/androidx/annotation/annotation/1.4.0/annotation-1.4.0.jar
+          CP="$ANNOTATION_JAR${ANDROID_JAR:+:$ANDROID_JAR}"
+          javac -J-Xmx2g --release 11 -encoding UTF-8 -cp "$CP" -d "$AAR_WORK/classes" @"$AAR_WORK/sources.txt"
           jar cf "$AAR_WORK/aar/classes.jar" -C "$AAR_WORK/classes" .
 
           # Confirmar clases clave que detecta TdLibDetector en Chat Local
@@ -149,6 +149,7 @@ jobs:
       - name: Publicar tdlib-arm64.aar en GitHub Release (sin usar cuota de artefactos)
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           RELEASE_TAG="tdlib-arm64"
