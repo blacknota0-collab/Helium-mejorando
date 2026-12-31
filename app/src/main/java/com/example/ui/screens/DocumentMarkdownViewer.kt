@@ -189,26 +189,11 @@ private fun parseMarkdownDocument(docFile: File, baseDir: File): ParsedMarkdownD
 }
 
 /**
- * Decodifica un bitmap sampled. Acepta un `maxDimension` adaptativo al tamaño de pantalla.
- * Usa RGB_565 para reducir ~50% la memoria respecto a ARGB_8888.
+ * Decodifica un bitmap usando `ImageDecoder` nativo (API 29+) con `MEMORY_POLICY_LOW_RAM`
+ * para ahorrar ~50% de RAM en imágenes opacas y evitar doble lectura de disco.
  */
 fun decodeSampledBitmap(file: File, maxDimension: Int): Bitmap? {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.absolutePath, bounds)
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-    var sample = 1
-    while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxDimension) {
-        sample *= 2
-    }
-    return runCatching {
-        BitmapFactory.decodeFile(
-            file.absolutePath,
-            BitmapFactory.Options().apply {
-                inSampleSize = sample
-                inPreferredConfig = Bitmap.Config.RGB_565
-            },
-        )
-    }.getOrNull()
+    return com.example.data.util.NativeImageCodec.decodeSampled(file, maxDimension)
 }
 
 private val invertColorFilter = ColorFilter.colorMatrix(

@@ -14,7 +14,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Screenshot
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -33,13 +35,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.data.security.AppSecurityGuard
 import com.example.data.teledrive.TeleDriveBucket
 import com.example.data.teledrive.TeleDriveValidators
 import com.example.data.teledrive.TeleDriveVaultSnapshot
+import com.example.data.util.DeviceCapabilityHelper
 import com.example.ui.theme.LocalChatColors
 
 @Composable
@@ -49,10 +54,14 @@ internal fun TeleDriveSettingsTab(
     feedback: String?,
     onSaveTelegramCredentials: (Int, String) -> Unit,
     onToggleBiometric: (Boolean) -> Unit,
+    onToggleScreenShield: (Boolean) -> Unit,
     onRotateDbKey: () -> Unit,
     onClearAllSecrets: () -> Unit,
 ) {
+    val context = LocalContext.current
     val extra = LocalChatColors.current
+    val secReport = remember(context) { AppSecurityGuard.inspectEnvironment(context) }
+    val hwProfile = remember(context) { DeviceCapabilityHelper.inspect(context) }
     var apiIdInput by remember { mutableStateOf("") }
     var apiHashInput by remember { mutableStateOf("") }
     var validationError by remember { mutableStateOf<String?>(null) }
@@ -192,6 +201,37 @@ internal fun TeleDriveSettingsTab(
                     )
                 }
 
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Outlined.Screenshot, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                "Blindaje de pantalla (anti-capturas)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                "Bloquea capturas y vista previa en Recientes dentro de TeleDrive",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = vault.screenShieldEnabled,
+                        onCheckedChange = onToggleScreenShield,
+                        modifier = Modifier.testTag("teledrive_screen_shield_switch"),
+                    )
+                }
+
                 Text(
                     if (vault.hasTdLibDbKey) {
                         "Clave de cifrado local TDLib (AES-256, 32 bytes): lista (••••${vault.tdLibDbKeyFingerprint})"
@@ -209,6 +249,53 @@ internal fun TeleDriveSettingsTab(
                     Spacer(Modifier.width(8.dp))
                     Text("Generar nueva clave BD TDLib")
                 }
+            }
+        }
+
+        // Native Android & device security posture card
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, extra.border),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Memory, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "Hardware nativo y verificación",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Text(
+                    hwProfile.summaryLine,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    "RAM libre: ${hwProfile.availableRamMb} MB · Caché visual máx.: ${hwProfile.coilMemoryBudgetMb} MB · Estado térmico: ${hwProfile.thermalStatusLabel}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    if (secReport.hasStrongBoxHardware) {
+                        "Bóveda: chip StrongBox (Knox Vault) activo"
+                    } else {
+                        "Bóveda: Android Keystore protegido por TEE"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    "Firma APK (SHA-256): ${secReport.signingCertSha256Short}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
 

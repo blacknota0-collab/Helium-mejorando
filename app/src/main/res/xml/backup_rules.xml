@@ -11,6 +11,7 @@
     <exclude domain="database" path="chatlocal_video.db" />
     <exclude domain="database" path="chatlocal_teledrive.db" />
     <exclude domain="file" path="teledrive_tdlib/" />
-    <exclude domain="root" path="no_backup/teledrive_vault.enc" />
+    <exclude domain="file" path="teledrive_exports/" />
+    <exclude domain="root" path="no_backup/" />
     <exclude domain="root" path="cache/" />
 </full-backup-content>

@@ -38,6 +38,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -58,6 +59,7 @@ import androidx.core.content.ContextCompat
 import com.example.data.ai.cloud.AiFallbackRouter
 import com.example.data.ai.cloud.CloudAiProvider
 import com.example.data.ai.cloud.CloudChatMessage
+import com.example.data.security.AppSecurityGuard
 import com.example.data.security.NetworkShield
 import com.example.data.teledrive.TdAuthState
 import com.example.data.teledrive.TdLibClientManager
@@ -128,6 +130,15 @@ fun TeleDriveView(
     var structureFeedback by remember { mutableStateOf<String?>(null) }
     var isProvisioning by remember { mutableStateOf(false) }
     val biometricAvailable = remember(context) { BiometricAuthHelper.canUseNativeBiometricPrompt(context) }
+
+    // Protect vault credentials, 2FA, and cloud files from screenshots and Recents thumbnails.
+    DisposableEffect(vaultState.screenShieldEnabled) {
+        val window = context.encontrarActivity()?.window
+        AppSecurityGuard.applyScreenShield(window, vaultState.screenShieldEnabled)
+        onDispose {
+            AppSecurityGuard.applyScreenShield(window, false)
+        }
+    }
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
@@ -575,6 +586,15 @@ fun TeleDriveView(
                             vault.setBiometricLockEnabled(enabled)
                             vaultState = vault.loadSnapshot()
                             settingsFeedback = if (enabled) "Bloqueo biométrico activado." else "Bloqueo biométrico desactivado."
+                        },
+                        onToggleScreenShield = { enabled ->
+                            vault.setScreenShieldEnabled(enabled)
+                            vaultState = vault.loadSnapshot()
+                            settingsFeedback = if (enabled) {
+                                "Blindaje anti-capturas activado en TeleDrive."
+                            } else {
+                                "Blindaje anti-capturas desactivado."
+                            }
                         },
                         onRotateDbKey = {
                             vault.rotateTdLibDbKey()

@@ -39,6 +39,7 @@ class BackupManager(
 ) {
     private companion object {
         const val MAX_RESTORE_BYTES = 1_500_000_000L // 1.5 GB safety cap
+        const val MAX_SINGLE_ENTRY_BYTES = 512L * 1024L * 1024L // 512 MB per-file ZIP bomb cap
         const val MAX_RESTORE_ENTRIES = 15_000
         const val A4_WIDTH = 595
         const val A4_HEIGHT = 842
@@ -218,7 +219,7 @@ class BackupManager(
                         check(++extractedEntries <= MAX_RESTORE_ENTRIES) { "Demasiados archivos en la copia ZIP" }
 
                         val normalized = entry.name.replace('\\', '/')
-                        if (normalized.contains('\u0000')) continue
+                        if (normalized.contains('\u0000') || normalized.endsWith('/')) continue
                         val parts = normalized.split('/')
                         val noTraversal = parts.none { it.isBlank() || it == ".." || it == "." }
                         val isAllowed = noTraversal && (
@@ -231,11 +232,14 @@ class BackupManager(
                         val target = File(tmpDir, normalized)
                         if (!target.canonicalPath.startsWith(tmpCanonical + File.separator)) continue
                         target.parentFile?.mkdirs()
+                        var entryBytes = 0L
                         target.outputStream().buffered(COPY_BUFFER).use { out ->
                             while (true) {
                                 val read = zip.read(buffer)
                                 if (read <= 0) break
+                                entryBytes += read
                                 extractedBytes += read
+                                check(entryBytes <= MAX_SINGLE_ENTRY_BYTES) { "Un archivo dentro del ZIP supera el límite seguro" }
                                 check(extractedBytes <= MAX_RESTORE_BYTES) { "La copia ZIP supera el tamaño seguro permitido" }
                                 out.write(buffer, 0, read)
                             }

@@ -3,9 +3,10 @@ package com.example.data.teledrive
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.os.FileUtils
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
-import com.example.data.video.AdAndResourceBlocker
+import com.example.data.security.AppSecurityGuard
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -150,7 +151,7 @@ internal object TdLibMessageExtractor {
             thumbnailFileId = thumbId,
             thumbnailLocalPath = thumbPath,
             originLabel = "TeleDrive",
-            isDangerousExtension = AdAndResourceBlocker.isDangerousExtension("https://local.invalid/$cleanName"),
+            isDangerousExtension = AppSecurityGuard.isDangerousMimeOrExtension(cleanName, mime),
         )
     }
 
@@ -181,8 +182,6 @@ internal object TdLibMessageExtractor {
  * Never surfaces vault files, encryption keys, or raw TDLib SQLite databases.
  */
 object LocalAppFilesScanner {
-    private val blockedExtensions = setOf("db", "db-shm", "db-wal", "binlog", "enc", "keystore", "jks")
-
     fun scan(context: Context): List<ExplorerFileItem> {
         val appCtx = context.applicationContext
         val roots = listOf(
@@ -203,8 +202,8 @@ object LocalAppFilesScanner {
             if (!dir.exists() || !dir.isDirectory) continue
             dir.listFiles()?.forEach { file ->
                 if (!file.isFile || file.length() <= 0L) return@forEach
-                val ext = file.extension.lowercase(Locale.ROOT)
-                if (ext in blockedExtensions || file.name.startsWith(".")) return@forEach
+                if (!AppSecurityGuard.isStrictChild(dir, file)) return@forEach
+                if (AppSecurityGuard.isSensitiveInternalFile(file.name)) return@forEach
                 val mime = TdLibMessageExtractor.guessMime(file.name)
                 result += ExplorerFileItem(
                     id = "local_${file.absolutePath.hashCode()}",
@@ -218,7 +217,7 @@ object LocalAppFilesScanner {
                     isDownloaded = true,
                     thumbnailLocalPath = if (mime.startsWith("image/")) file.absolutePath else "",
                     originLabel = label,
-                    isDangerousExtension = AdAndResourceBlocker.isDangerousExtension("https://local.invalid/${file.name}"),
+                    isDangerousExtension = AppSecurityGuard.isDangerousMimeOrExtension(file.name, mime),
                 )
             }
         }
@@ -253,14 +252,13 @@ object TeleDriveFileOpener {
         val exportDir = File(appCtx.filesDir, EXPORTS_DIR).apply { mkdirs() }
         val cleanName = TeleDriveFileStager.sanitizeFileName(item.fileName)
         val dest = File(exportDir, cleanName)
+        require(AppSecurityGuard.isStrictChild(exportDir, dest)) {
+            "Ruta de exportación bloqueada por seguridad."
+        }
+        // Kernel-level zero-heap copy on Android 10+ (API 29+)
         FileInputStream(src).use { input ->
             FileOutputStream(dest).use { output ->
-                val buf = ByteArray(8 * 1024)
-                while (true) {
-                    val read = input.read(buf)
-                    if (read <= 0) break
-                    output.write(buf, 0, read)
-                }
+                FileUtils.copy(input, output)
                 output.flush()
             }
         }
@@ -268,8 +266,8 @@ object TeleDriveFileOpener {
     }
 
     fun openExternal(context: Context, item: ExplorerFileItem): Result<Unit> = runCatching {
-        if (item.isDangerousExtension) {
-            error("Por seguridad, no se abren ejecutables directamente desde la app. Usa «Compartir» si confías en el archivo.")
+        if (item.isDangerousExtension || AppSecurityGuard.isDangerousMimeOrExtension(item.fileName, item.mimeType)) {
+            error("Por seguridad, no se abren ejecutables ni scripts directamente. Usa «Compartir» si confías en el archivo.")
         }
         val file = ensureShareableFile(context, item).getOrThrow()
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)

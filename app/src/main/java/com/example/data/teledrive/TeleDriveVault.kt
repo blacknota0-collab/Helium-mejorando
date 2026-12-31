@@ -22,6 +22,7 @@ data class TeleDriveVaultSnapshot(
     val hasTdLibDbKey: Boolean = false,
     val tdLibDbKeyFingerprint: String = "",
     val biometricLockEnabled: Boolean = false,
+    val screenShieldEnabled: Boolean = true,
     val configuredProviders: Set<CloudAiProvider> = emptySet(),
     val providerKeyPreviews: Map<CloudAiProvider, String> = emptyMap(),
     val providerEnabled: Map<CloudAiProvider, Boolean> = emptyMap(),
@@ -77,6 +78,7 @@ class TeleDriveVault(private val context: Context) {
             hasTdLibDbKey = dbKey.isNotBlank(),
             tdLibDbKeyFingerprint = dbKey.takeLast(6).takeIf { it.isNotBlank() }.orEmpty(),
             biometricLockEnabled = json.optBoolean(KEY_BIOMETRIC_LOCK, false),
+            screenShieldEnabled = json.optBoolean(KEY_SCREEN_SHIELD, true),
             configuredProviders = configured,
             providerKeyPreviews = previews,
             providerEnabled = enabledMap,
@@ -139,6 +141,13 @@ class TeleDriveVault(private val context: Context) {
     fun setBiometricLockEnabled(enabled: Boolean) {
         val json = readVaultJson()
         json.put(KEY_BIOMETRIC_LOCK, enabled)
+        writeVaultJson(json)
+    }
+
+    @Synchronized
+    fun setScreenShieldEnabled(enabled: Boolean) {
+        val json = readVaultJson()
+        json.put(KEY_SCREEN_SHIELD, enabled)
         writeVaultJson(json)
     }
 
@@ -238,6 +247,7 @@ class TeleDriveVault(private val context: Context) {
             out.write(iv)
             out.write(encrypted)
             out.flush()
+            runCatching { out.fd.sync() }
         }
         if (!tmp.renameTo(file)) {
             file.writeBytes(iv + encrypted)
@@ -249,8 +259,21 @@ class TeleDriveVault(private val context: Context) {
         val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         val existing = ks.getKey(KEY_ALIAS, null) as? SecretKey
         if (existing != null) return existing
+        // Prefer dedicated tamper-resistant StrongBox hardware (Galaxy S24 Ultra Knox Vault) when available.
+        val hasStrongBox = runCatching {
+            context.applicationContext.packageManager.hasSystemFeature(
+                android.content.pm.PackageManager.FEATURE_STRONGBOX_KEYSTORE,
+            )
+        }.getOrDefault(false)
+        if (hasStrongBox) {
+            runCatching { return generateAesMasterKey(strongBox = true) }
+        }
+        return generateAesMasterKey(strongBox = false)
+    }
+
+    private fun generateAesMasterKey(strongBox: Boolean): SecretKey {
         val keyGen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
-        val spec = KeyGenParameterSpec.Builder(
+        val specBuilder = KeyGenParameterSpec.Builder(
             KEY_ALIAS,
             KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
         )
@@ -258,8 +281,10 @@ class TeleDriveVault(private val context: Context) {
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256)
             .setRandomizedEncryptionRequired(true)
-            .build()
-        keyGen.init(spec)
+        if (strongBox) {
+            specBuilder.setIsStrongBoxBacked(true)
+        }
+        keyGen.init(specBuilder.build())
         return keyGen.generateKey()
     }
 
@@ -275,6 +300,7 @@ class TeleDriveVault(private val context: Context) {
         private const val KEY_API_HASH = "tg_api_hash"
         private const val KEY_TDLIB_DB_KEY = "tdlib_db_key"
         private const val KEY_BIOMETRIC_LOCK = "biometric_lock"
+        private const val KEY_SCREEN_SHIELD = "screen_shield"
         private const val KEY_AI_KEYS = "ai_keys"
         private const val KEY_AI_ENABLED = "ai_enabled"
         private const val KEY_AI_MODELS = "ai_models"
