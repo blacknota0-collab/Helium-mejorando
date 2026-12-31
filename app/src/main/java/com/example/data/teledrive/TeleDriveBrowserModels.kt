@@ -83,3 +83,53 @@ object TeleDriveCaptionTags {
         return caption.trim().replaceFirst(folderTagRegex, "").trim()
     }
 }
+
+/**
+ * Offline-first file matcher supporting name search and exact extension filtering.
+ * Examples:
+ * - `"factura"` -> matches name/caption/origin containing `factura`
+ * - `".jpg"` or `"*.jpg"` -> matches strictly files ending in `.jpg`
+ * - `".jpg .png"` -> matches files ending in `.jpg` OR `.png`
+ * - `"respaldo .zip"` -> matches files containing `respaldo` AND ending in `.zip`
+ * - `"exe"` -> matches files containing `exe` in name OR having extension `.exe`
+ */
+object TeleDriveSearchMatcher {
+    val quickExtensions: List<String> = listOf(
+        ".jpg", ".png", ".webp", ".mp4", ".mp3", ".txt", ".pdf", ".zip", ".rar", ".exe", ".apk",
+    )
+
+    fun matches(item: ExplorerFileItem, rawQuery: String): Boolean {
+        val trimmed = rawQuery.trim().lowercase(Locale.ROOT)
+        if (trimmed.isEmpty()) return true
+
+        val tokens = trimmed.split(Regex("[\\s,;]+")).filter { it.isNotEmpty() }
+        if (tokens.isEmpty()) return true
+
+        val extTokens = mutableListOf<String>()
+        val textTokens = mutableListOf<String>()
+        for (token in tokens) {
+            when {
+                token.startsWith("*.") && token.length > 2 -> extTokens += token.removePrefix("*.")
+                token.startsWith(".") && token.length > 1 -> extTokens += token.removePrefix(".")
+                else -> textTokens += token
+            }
+        }
+
+        val itemExt = item.fileName.substringAfterLast('.', missingDelimiterValue = "").lowercase(Locale.ROOT)
+        if (extTokens.isNotEmpty() && itemExt !in extTokens) {
+            return false
+        }
+
+        if (textTokens.isEmpty()) return true
+        val haystack = buildString {
+            append(item.fileName.lowercase(Locale.ROOT)).append(' ')
+            append(item.caption.lowercase(Locale.ROOT)).append(' ')
+            append(item.originLabel.lowercase(Locale.ROOT)).append(' ')
+            append(item.folderPath.lowercase(Locale.ROOT))
+        }
+        return textTokens.all { tok ->
+            haystack.contains(tok) || itemExt == tok
+        }
+    }
+}
+

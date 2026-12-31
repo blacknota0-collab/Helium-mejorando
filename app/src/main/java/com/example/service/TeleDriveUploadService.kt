@@ -11,8 +11,10 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.example.R
 import com.example.data.security.NetworkShield
+import com.example.data.teledrive.ExplorerFileCategory
 import com.example.data.teledrive.TdAuthState
 import com.example.data.teledrive.TdLibClientManager
+import com.example.data.teledrive.TeleDriveCachedFileEntity
 import com.example.data.teledrive.TeleDriveDatabase
 import com.example.data.teledrive.TeleDriveFileStager
 import com.example.data.teledrive.TeleDriveUploadStatus
@@ -87,7 +89,26 @@ class TeleDriveUploadService : Service() {
                 )
 
                 if (res.isSuccess) {
+                    val now = System.currentTimeMillis()
                     dao.updateJobStatus(job.id, TeleDriveUploadStatus.COMPLETED.name, 100)
+                    dao.upsertCachedFiles(
+                        listOf(
+                            TeleDriveCachedFileEntity(
+                                id = "up_${dest}_${job.sha256.take(12)}",
+                                chatId = dest,
+                                messageId = now,
+                                fileId = 0,
+                                fileName = job.displayName,
+                                category = ExplorerFileCategory.classify(job.displayName, job.mimeType).name,
+                                mimeType = job.mimeType,
+                                sizeBytes = job.sizeBytes,
+                                dateMs = now,
+                                folderPath = folderPath,
+                                sha256 = job.sha256,
+                                cachedAtMs = now,
+                            ),
+                        ),
+                    )
                     // Conservative gap between consecutive sends to protect against Telegram bans.
                     delay(1_600L)
                 } else {

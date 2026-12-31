@@ -477,11 +477,16 @@ class TdLibClientManager private constructor() {
             Result.success(folders)
         }
 
-    /** Fetches a paginated page of files/photos/videos/audio from a Telegram channel via GetChatHistory. */
+    /**
+     * Fetches a paginated page of files/photos/videos/audio from a Telegram channel.
+     * Calls `OpenChat` first so TDLib syncs message history from Telegram instead of returning 0/1 items,
+     * and persists results into Room's local metadata index (`teledrive_cached_files`).
+     */
     suspend fun listChannelFiles(
         chatId: Long,
         fromMessageId: Long = 0L,
         limit: Int = 50,
+        context: Context? = null,
     ): Result<Pair<List<ExplorerFileItem>, Long>> = withContext(Dispatchers.IO) {
         if (_status.value.authState != TdAuthState.READY) {
             return@withContext Result.failure(IllegalStateException("Inicia sesión en Telegram primero."))
@@ -490,7 +495,17 @@ class TdLibClientManager private constructor() {
         if (!gate.allowed) {
             return@withContext Result.failure(IllegalStateException(gate.reason))
         }
-        val messagesObj = sendTypedRequest(
+
+        if (fromMessageId == 0L) {
+            sendTypedRequest(
+                "org.drinkless.tdlib.TdApi\$OpenChat",
+                mapOf("chatId" to chatId),
+                TeleDriveBucket.SEARCH_PAGE,
+            )
+            kotlinx.coroutines.delay(180L)
+        }
+
+        var messagesObj = sendTypedRequest(
             "org.drinkless.tdlib.TdApi\$GetChatHistory",
             mapOf(
                 "chatId" to chatId,
@@ -502,8 +517,96 @@ class TdLibClientManager private constructor() {
             TeleDriveBucket.SEARCH_PAGE,
         ).getOrElse { return@withContext Result.failure(it) }
 
-        val extracted = TdLibMessageExtractor.extractFiles(chatId, messagesObj)
+        var extracted = TdLibMessageExtractor.extractFiles(chatId, messagesObj)
+        // TDLib occasionally returns an empty first page right after OpenChat while syncing from servers.
+        if (fromMessageId == 0L && extracted.first.isEmpty()) {
+            kotlinx.coroutines.delay(450L)
+            sendTypedRequest(
+                "org.drinkless.tdlib.TdApi\$GetChatHistory",
+                mapOf(
+                    "chatId" to chatId,
+                    "fromMessageId" to 0L,
+                    "offset" to 0,
+                    "limit" to limit.coerceIn(1, 100),
+                    "onlyLocal" to false,
+                ),
+                TeleDriveBucket.SEARCH_PAGE,
+            ).getOrNull()?.let { retryObj ->
+                messagesObj = retryObj
+                extracted = TdLibMessageExtractor.extractFiles(chatId, messagesObj)
+            }
+        }
+
+        val ctx = context?.applicationContext ?: appContextRef
+        if (ctx != null && extracted.first.isNotEmpty()) {
+            cacheItemsInRoom(ctx, extracted.first)
+        }
         Result.success(extracted)
+    }
+
+    /**
+     * Safely scans up to 6 TeleDrive channels (spaced by 850 ms) to populate the local
+     * "Recientes en la nube" Room index without hammering Telegram APIs.
+     */
+    suspend fun syncRecentCloudFiles(
+        context: Context,
+        folders: List<TeleDriveFolderEntity>,
+        onProgress: (String) -> Unit = {},
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        if (_status.value.authState != TdAuthState.READY) {
+            return@withContext Result.failure(IllegalStateException("Inicia sesión en Telegram primero."))
+        }
+        val targets = folders
+            .filter { it.chatId != TELEGRAM_SERVICE_CHAT_ID }
+            .sortedByDescending { it.title.startsWith("TD ·") || it.title == "Mensajes guardados" }
+            .take(6)
+        if (targets.isEmpty()) return@withContext Result.success(0)
+
+        var totalFound = 0
+        var scanned = 0
+        for ((idx, folder) in targets.withIndex()) {
+            onProgress("Sincronizando ${folder.title} (${idx + 1}/${targets.size})…")
+            val res = listChannelFiles(folder.chatId, fromMessageId = 0L, limit = 30, context = context)
+            if (res.isSuccess) {
+                totalFound += res.getOrThrow().first.size
+                scanned++
+            } else {
+                val msg = res.exceptionOrNull()?.message.orEmpty()
+                if (msg.contains("FLOOD_WAIT", ignoreCase = true) || msg.contains("anti-baneo", ignoreCase = true)) {
+                    return@withContext Result.failure(IllegalStateException(msg))
+                }
+            }
+            if (idx < targets.lastIndex) {
+                kotlinx.coroutines.delay(850L)
+            }
+        }
+        Result.success(totalFound)
+    }
+
+    private suspend fun cacheItemsInRoom(context: Context, items: List<ExplorerFileItem>) {
+        val now = System.currentTimeMillis()
+        val entities = items.map { item ->
+            TeleDriveCachedFileEntity(
+                id = item.id,
+                chatId = item.chatId,
+                messageId = item.messageId,
+                fileId = item.fileId,
+                fileName = item.fileName,
+                category = item.category.name,
+                mimeType = item.mimeType,
+                sizeBytes = item.sizeBytes,
+                dateMs = item.dateMs,
+                folderPath = item.folderPath,
+                caption = item.caption,
+                localPath = item.localPath,
+                isDownloaded = item.isDownloaded,
+                thumbnailLocalPath = item.thumbnailLocalPath,
+                cachedAtMs = now,
+            )
+        }
+        runCatching {
+            TeleDriveDatabase.getInstance(context).teleDriveDao().upsertCachedFiles(entities)
+        }
     }
 
     /** Downloads a TDLib file asynchronously with real-time UpdateFile progress respecting anti-ban limits. */

@@ -118,6 +118,7 @@ fun TeleDriveView(
 
     val jobs by dao.observeUploadJobs().collectAsState(initial = emptyList())
     val folders by dao.observeFolders().collectAsState(initial = emptyList())
+    val cachedRecentFiles by dao.observeAllRecentCachedFiles(150).collectAsState(initial = emptyList())
     val tdManager = remember { TdLibClientManager.shared }
     val tdStatus by tdManager.status.collectAsState()
     val virtualFolders by remember(dao, tdStatus.selectedFolderChatId) {
@@ -280,6 +281,7 @@ fun TeleDriveView(
                         tdStatus = tdStatus,
                         folders = folders,
                         virtualFolders = virtualFolders,
+                        cachedRecentFiles = cachedRecentFiles,
                         onSelectFolder = { folder ->
                             tdManager.selectFolder(folder.chatId, folder.title, "")
                         },

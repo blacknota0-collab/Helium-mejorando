@@ -25,16 +25,27 @@ data class TeleDriveFolderEntity(
 
 @Entity(
     tableName = "teledrive_cached_files",
-    indices = [Index(value = ["chatId", "category"]), Index(value = ["sha256"])],
+    indices = [
+        Index(value = ["chatId", "category"]),
+        Index(value = ["sha256"]),
+        Index(value = ["dateMs"]),
+    ],
 )
 data class TeleDriveCachedFileEntity(
     @PrimaryKey val id: String,
     val chatId: Long,
     val messageId: Long,
+    val fileId: Int = 0,
     val fileName: String,
     val category: String,
     val mimeType: String,
     val sizeBytes: Long,
+    val dateMs: Long = 0L,
+    val folderPath: String = "",
+    val caption: String = "",
+    val localPath: String = "",
+    val isDownloaded: Boolean = false,
+    val thumbnailLocalPath: String = "",
     val sha256: String = "",
     val cachedAtMs: Long = System.currentTimeMillis(),
 )
@@ -102,6 +113,9 @@ interface TeleDriveDao {
     @Query("SELECT * FROM teledrive_cached_files WHERE chatId = :chatId AND category = :category ORDER BY messageId DESC")
     fun observeCachedFiles(chatId: Long, category: String): Flow<List<TeleDriveCachedFileEntity>>
 
+    @Query("SELECT * FROM teledrive_cached_files ORDER BY dateMs DESC, cachedAtMs DESC LIMIT :limit")
+    fun observeAllRecentCachedFiles(limit: Int = 150): Flow<List<TeleDriveCachedFileEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCachedFiles(files: List<TeleDriveCachedFileEntity>)
 
@@ -149,7 +163,7 @@ interface TeleDriveDao {
         TeleDriveCachedFileEntity::class,
         TeleDriveUploadJobEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class TeleDriveDatabase : RoomDatabase() {
@@ -185,6 +199,19 @@ abstract class TeleDriveDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `teledrive_cached_files` ADD COLUMN `fileId` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `teledrive_cached_files` ADD COLUMN `dateMs` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `teledrive_cached_files` ADD COLUMN `folderPath` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `teledrive_cached_files` ADD COLUMN `caption` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `teledrive_cached_files` ADD COLUMN `localPath` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `teledrive_cached_files` ADD COLUMN `isDownloaded` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `teledrive_cached_files` ADD COLUMN `thumbnailLocalPath` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_teledrive_cached_files_dateMs` ON `teledrive_cached_files` (`dateMs`)")
+            }
+        }
+
         @Volatile
         private var instance: TeleDriveDatabase? = null
 
@@ -194,7 +221,7 @@ abstract class TeleDriveDatabase : RoomDatabase() {
                     context.applicationContext,
                     TeleDriveDatabase::class.java,
                     DB_NAME,
-                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
             }
         }
     }

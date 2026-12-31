@@ -4,12 +4,15 @@ import com.example.data.ai.cloud.AiFallbackRouter
 import com.example.data.ai.cloud.CloudAiProvider
 import com.example.data.ai.cloud.CloudChatMessage
 import com.example.data.teledrive.ExplorerFileCategory
+import com.example.data.teledrive.ExplorerFileItem
+import com.example.data.teledrive.ExplorerSource
 import com.example.data.teledrive.TdLibFloodParser
 import com.example.data.teledrive.TeleDriveBucket
 import com.example.data.teledrive.TeleDriveCaptionTags
 import com.example.data.teledrive.TeleDriveFileStager
 import com.example.data.teledrive.TeleDrivePaths
 import com.example.data.teledrive.TeleDriveRateLimiter
+import com.example.data.teledrive.TeleDriveSearchMatcher
 import com.example.data.teledrive.TeleDriveValidators
 import com.example.data.teledrive.TeleDriveVault
 import org.junit.Assert.assertEquals
@@ -148,5 +151,43 @@ class TeleDriveSecurityTest {
         assertEquals("Documentos/Facturas/2026", TeleDriveCaptionTags.parseFolderPath(caption))
         assertEquals("recibo.pdf", TeleDriveCaptionTags.stripTag(caption))
         assertEquals("", TeleDriveCaptionTags.parseFolderPath("sin etiqueta"))
+    }
+
+    @Test
+    fun searchesByNameAndExactExtension() {
+        fun item(name: String, folder: String = "") = ExplorerFileItem(
+            id = name,
+            source = ExplorerSource.TELEDRIVE,
+            fileName = name,
+            mimeType = "application/octet-stream",
+            sizeBytes = 1024L,
+            dateMs = 1000L,
+            folderPath = folder,
+            category = ExplorerFileCategory.classify(name, "application/octet-stream"),
+        )
+
+        val jpg = item("vacaciones_playa.JPG")
+        val png = item("logo_app.png")
+        val mp4 = item("demo_video.mp4")
+        val txt = item("notas.txt")
+        val exe = item("setup.exe")
+        val zip = item("respaldo_2026.zip", folder = "Respaldos")
+        val json = item("datos.json")
+
+        assertTrue(TeleDriveSearchMatcher.matches(jpg, ".jpg"))
+        assertFalse(TeleDriveSearchMatcher.matches(png, ".jpg"))
+        assertTrue(TeleDriveSearchMatcher.matches(png, "*.png"))
+        assertTrue(TeleDriveSearchMatcher.matches(mp4, ".mp4"))
+        assertTrue(TeleDriveSearchMatcher.matches(txt, ".txt"))
+        assertTrue(TeleDriveSearchMatcher.matches(exe, ".exe"))
+        assertTrue(TeleDriveSearchMatcher.matches(zip, ".zip"))
+        assertTrue(TeleDriveSearchMatcher.matches(jpg, ".jpg .png"))
+        assertTrue(TeleDriveSearchMatcher.matches(png, ".jpg .png"))
+        assertFalse(TeleDriveSearchMatcher.matches(mp4, ".jpg .png"))
+        assertTrue(TeleDriveSearchMatcher.matches(zip, "respaldo .zip"))
+        assertFalse(TeleDriveSearchMatcher.matches(zip, "factura .zip"))
+        // Strict extension ".js" must NOT match ".json"
+        assertFalse(TeleDriveSearchMatcher.matches(json, ".js"))
+        assertTrue(TeleDriveSearchMatcher.matches(jpg, "playa"))
     }
 }

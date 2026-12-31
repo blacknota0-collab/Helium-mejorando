@@ -20,19 +20,21 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
@@ -83,9 +85,11 @@ import com.example.data.teledrive.LocalAppFilesScanner
 import com.example.data.teledrive.TdAuthState
 import com.example.data.teledrive.TdLibClientManager
 import com.example.data.teledrive.TdLibStatusSnapshot
+import com.example.data.teledrive.TeleDriveCachedFileEntity
 import com.example.data.teledrive.TeleDriveFileOpener
 import com.example.data.teledrive.TeleDriveFolderEntity
 import com.example.data.teledrive.TeleDrivePaths
+import com.example.data.teledrive.TeleDriveSearchMatcher
 import com.example.data.teledrive.TeleDriveValidators
 import com.example.data.teledrive.TeleDriveVirtualFolderEntity
 import com.example.ui.theme.LocalChatColors
@@ -102,6 +106,7 @@ internal fun TeleDriveExplorerTab(
     tdStatus: TdLibStatusSnapshot,
     folders: List<TeleDriveFolderEntity>,
     virtualFolders: List<TeleDriveVirtualFolderEntity>,
+    cachedRecentFiles: List<TeleDriveCachedFileEntity>,
     onSelectFolder: (TeleDriveFolderEntity) -> Unit,
     onGoToUploadTab: () -> Unit,
 ) {
@@ -123,12 +128,13 @@ internal fun TeleDriveExplorerTab(
             if (tdStatus.authState == TdAuthState.READY) ExplorerSource.TELEDRIVE else ExplorerSource.APP_LOCAL,
         )
     }
+    var showRecentCloud by remember { mutableStateOf(true) }
     var isGridView by remember { mutableStateOf(true) }
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf(ExplorerFileCategory.ALL) }
     var sortOrder by remember { mutableStateOf(ExplorerSort.DATE_DESC) }
     var showSortMenu by remember { mutableStateOf(false) }
-    var currentFolderPath by remember(tdStatus.selectedFolderChatId, source) { mutableStateOf("") }
+    var currentFolderPath by remember(tdStatus.selectedFolderChatId, source, showRecentCloud) { mutableStateOf("") }
 
     var remoteItems by remember { mutableStateOf<List<ExplorerFileItem>>(emptyList()) }
     var localItems by remember { mutableStateOf<List<ExplorerFileItem>>(emptyList()) }
@@ -138,6 +144,34 @@ internal fun TeleDriveExplorerTab(
     var explorerFeedback by remember { mutableStateOf<String?>(null) }
     val downloadProgress = remember { mutableStateMapOf<Int, Int>() }
     var previewItem by remember { mutableStateOf<ExplorerFileItem?>(null) }
+
+    val folderTitleById = remember(folders) { folders.associate { it.chatId to it.title } }
+    val cachedItemsAsExplorer = remember(cachedRecentFiles, folderTitleById) {
+        cachedRecentFiles.map { row ->
+            val localOk = row.isDownloaded && row.localPath.isNotBlank() && File(row.localPath).exists()
+            val cat = runCatching { ExplorerFileCategory.valueOf(row.category) }
+                .getOrElse { ExplorerFileCategory.classify(row.fileName, row.mimeType) }
+            ExplorerFileItem(
+                id = row.id,
+                source = ExplorerSource.TELEDRIVE,
+                chatId = row.chatId,
+                messageId = row.messageId,
+                fileId = row.fileId,
+                fileName = row.fileName,
+                mimeType = row.mimeType,
+                sizeBytes = row.sizeBytes,
+                dateMs = if (row.dateMs > 0L) row.dateMs else row.cachedAtMs,
+                caption = row.caption,
+                folderPath = row.folderPath,
+                category = cat,
+                localPath = if (localOk) row.localPath else "",
+                isDownloaded = localOk,
+                thumbnailLocalPath = row.thumbnailLocalPath.takeIf { it.isNotBlank() && File(it).exists() }.orEmpty(),
+                originLabel = folderTitleById[row.chatId].orEmpty().ifBlank { "TeleDrive" },
+                isDangerousExtension = com.example.data.video.AdAndResourceBlocker.isDangerousExtension("https://local.invalid/${row.fileName}"),
+            )
+        }
+    }
 
     fun loadLocal() {
         scope.launch {
@@ -152,7 +186,7 @@ internal fun TeleDriveExplorerTab(
         scope.launch {
             isLoading = true
             explorerFeedback = null
-            tdManager.listChannelFiles(chatId, fromMessageId = fromMsgId, limit = 50)
+            tdManager.listChannelFiles(chatId, fromMessageId = fromMsgId, limit = 50, context = context)
                 .onSuccess { (items, oldestId) ->
                     remoteItems = if (append) {
                         (remoteItems + items).distinctBy { it.id }
@@ -169,18 +203,44 @@ internal fun TeleDriveExplorerTab(
         }
     }
 
-    // Load data cleanly when source or selected channel changes.
-    LaunchedEffect(source, tdStatus.selectedFolderChatId, tdStatus.authState) {
+    fun syncAllRecent() {
+        if (tdStatus.authState != TdAuthState.READY || selectableFolders.isEmpty()) return
+        scope.launch {
+            isLoading = true
+            explorerFeedback = "Sincronizando recientes en la nube…"
+            tdManager.syncRecentCloudFiles(context, selectableFolders) { status ->
+                explorerFeedback = status
+            }.onSuccess { count ->
+                explorerFeedback = if (count > 0) {
+                    "Índice actualizado: $count archivos recientes encontrados."
+                } else {
+                    "Sin archivos recientes nuevos en los canales revisados."
+                }
+            }.onFailure { err ->
+                explorerFeedback = NetworkShield.scrubSensitiveTokens(err.message.orEmpty())
+            }
+            isLoading = false
+        }
+    }
+
+    // Load data cleanly when source, mode, or selected channel changes.
+    LaunchedEffect(source, showRecentCloud, tdStatus.selectedFolderChatId, tdStatus.authState) {
         if (source == ExplorerSource.APP_LOCAL) {
             loadLocal()
-        } else if (tdStatus.authState == TdAuthState.READY && tdStatus.selectedFolderChatId != 0L) {
-            loadRemote(tdStatus.selectedFolderChatId, 0L, append = false)
+        } else if (tdStatus.authState == TdAuthState.READY) {
+            if (showRecentCloud) {
+                if (cachedRecentFiles.isEmpty() && selectableFolders.isNotEmpty()) {
+                    syncAllRecent()
+                }
+            } else if (tdStatus.selectedFolderChatId != 0L) {
+                loadRemote(tdStatus.selectedFolderChatId, 0L, append = false)
+            }
         }
     }
 
     // Merge local Room folders with [TD:ruta] folders discovered in Telegram captions.
-    val discoveredFolders = remember(remoteItems, virtualFolders, currentFolderPath, source) {
-        if (source != ExplorerSource.TELEDRIVE) {
+    val discoveredFolders = remember(remoteItems, virtualFolders, currentFolderPath, source, showRecentCloud) {
+        if (source != ExplorerSource.TELEDRIVE || showRecentCloud) {
             emptyList()
         } else {
             val allPaths = linkedSetOf<String>()
@@ -202,26 +262,35 @@ internal fun TeleDriveExplorerTab(
 
     val activeItems = remember(
         source,
+        showRecentCloud,
         remoteItems,
+        cachedItemsAsExplorer,
         localItems,
         currentFolderPath,
         selectedCategory,
         searchQuery,
         sortOrder,
     ) {
-        val base = if (source == ExplorerSource.TELEDRIVE) remoteItems else localItems
+        val base = when {
+            source == ExplorerSource.APP_LOCAL -> localItems
+            showRecentCloud || searchQuery.isNotBlank() -> {
+                (remoteItems + cachedItemsAsExplorer).distinctBy {
+                    "${it.chatId}_${it.fileName}_${it.sizeBytes}"
+                }
+            }
+            else -> remoteItems
+        }
         val cleanCurrent = TeleDrivePaths.normalizePath(currentFolderPath)
-        val q = searchQuery.trim().lowercase(Locale.ROOT)
+        val hasQuery = searchQuery.isNotBlank()
         val filtered = base.filter { item ->
             val folderOk = source == ExplorerSource.APP_LOCAL ||
-                q.isNotEmpty() ||
+                showRecentCloud ||
+                hasQuery ||
                 selectedCategory != ExplorerFileCategory.ALL ||
+                cleanCurrent.isEmpty() ||
                 TeleDrivePaths.normalizePath(item.folderPath) == cleanCurrent
             val catOk = selectedCategory == ExplorerFileCategory.ALL || item.category == selectedCategory
-            val queryOk = q.isEmpty() ||
-                item.fileName.lowercase(Locale.ROOT).contains(q) ||
-                item.caption.lowercase(Locale.ROOT).contains(q) ||
-                item.originLabel.lowercase(Locale.ROOT).contains(q)
+            val queryOk = TeleDriveSearchMatcher.matches(item, searchQuery)
             folderOk && catOk && queryOk
         }
         when (sortOrder) {
@@ -234,6 +303,10 @@ internal fun TeleDriveExplorerTab(
     fun downloadAndMaybePreview(item: ExplorerFileItem, openAfter: Boolean) {
         if (item.source == ExplorerSource.APP_LOCAL || (item.isDownloaded && item.localPath.isNotBlank())) {
             if (openAfter) previewItem = item
+            return
+        }
+        if (item.fileId == 0) {
+            explorerFeedback = "Pulsa Actualizar en este canal para enlazar la descarga desde Telegram."
             return
         }
         if (downloadProgress.containsKey(item.fileId)) return
@@ -301,28 +374,37 @@ internal fun TeleDriveExplorerTab(
             return
         }
 
-        if (selectableFolders.isNotEmpty()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                selectableFolders.forEach { folder ->
-                    FilterChip(
-                        selected = tdStatus.selectedFolderChatId == folder.chatId,
-                        onClick = {
-                            onSelectFolder(folder)
-                            currentFolderPath = ""
-                        },
-                        label = { Text(folder.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        modifier = Modifier.testTag("explorer_channel_${folder.chatId}"),
-                    )
-                }
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FilterChip(
+                selected = showRecentCloud,
+                onClick = {
+                    showRecentCloud = true
+                    currentFolderPath = ""
+                },
+                leadingIcon = { Icon(Icons.Outlined.History, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                label = { Text("Recientes", maxLines = 1) },
+                modifier = Modifier.testTag("explorer_channel_recientes"),
+            )
+            selectableFolders.forEach { folder ->
+                FilterChip(
+                    selected = !showRecentCloud && tdStatus.selectedFolderChatId == folder.chatId,
+                    onClick = {
+                        showRecentCloud = false
+                        onSelectFolder(folder)
+                        currentFolderPath = ""
+                    },
+                    label = { Text(folder.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    modifier = Modifier.testTag("explorer_channel_${folder.chatId}"),
+                )
             }
         }
     }
 
-    // Search + toolbar (Grid/List, Sort, Refresh) inspired by MaterialFiles
+    // Search + toolbar (Grid/List, Sort, Refresh) inspired by MaterialFiles + TeleDrive local index
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -331,8 +413,15 @@ internal fun TeleDriveExplorerTab(
         OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it.take(64) },
-            placeholder = { Text("Buscar archivo…", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            placeholder = { Text("Nombre o .ext (.jpg, .mp4, .exe)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { searchQuery = "" }, modifier = Modifier.testTag("explorer_search_clear")) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Limpiar búsqueda", modifier = Modifier.size(18.dp))
+                    }
+                }
+            },
             singleLine = true,
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.weight(1f).testTag("explorer_search_input"),
@@ -365,11 +454,36 @@ internal fun TeleDriveExplorerTab(
         IconButton(
             onClick = {
                 if (source == ExplorerSource.APP_LOCAL) loadLocal()
+                else if (showRecentCloud) syncAllRecent()
                 else loadRemote(tdStatus.selectedFolderChatId, 0L, append = false)
             },
             modifier = Modifier.testTag("explorer_refresh_button"),
         ) {
             Icon(Icons.Outlined.Refresh, contentDescription = "Actualizar")
+        }
+    }
+
+    // Quick extension filter chips (.jpg, .png, .mp4, .txt, .exe, .zip, etc.)
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        TeleDriveSearchMatcher.quickExtensions.forEach { ext ->
+            val active = searchQuery.trim().lowercase(Locale.ROOT).split(Regex("[\\s,;]+")).contains(ext)
+            FilterChip(
+                selected = active,
+                onClick = {
+                    searchQuery = if (active) {
+                        searchQuery.trim().split(Regex("[\\s,;]+"))
+                            .filterNot { it.equals(ext, ignoreCase = true) }
+                            .joinToString(" ")
+                    } else {
+                        ext
+                    }
+                },
+                label = { Text(ext, maxLines = 1) },
+                modifier = Modifier.testTag("explorer_ext_${ext.removePrefix(".")}"),
+            )
         }
     }
 
@@ -396,7 +510,7 @@ internal fun TeleDriveExplorerTab(
     }
 
     // Interactive Breadcrumb bar (MaterialFiles signature)
-    if (source == ExplorerSource.TELEDRIVE && tdStatus.selectedFolderChatId != 0L) {
+    if (source == ExplorerSource.TELEDRIVE && !showRecentCloud && tdStatus.selectedFolderChatId != 0L) {
         val segs = remember(currentFolderPath) {
             if (currentFolderPath.isBlank()) emptyList() else currentFolderPath.split('/')
         }
@@ -430,7 +544,7 @@ internal fun TeleDriveExplorerTab(
     }
 
     // Child subfolders in TeleDrive
-    if (source == ExplorerSource.TELEDRIVE && searchQuery.isBlank() && selectedCategory == ExplorerFileCategory.ALL && discoveredFolders.isNotEmpty()) {
+    if (source == ExplorerSource.TELEDRIVE && !showRecentCloud && searchQuery.isBlank() && selectedCategory == ExplorerFileCategory.ALL && discoveredFolders.isNotEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             discoveredFolders.forEach { folderPath ->
                 val displayName = folderPath.substringAfterLast('/')
@@ -529,7 +643,7 @@ internal fun TeleDriveExplorerTab(
     }
 
     // Safe manual pagination (never auto-loops Telegram requests!)
-    if (source == ExplorerSource.TELEDRIVE && hasMoreRemote && tdStatus.selectedFolderChatId != 0L) {
+    if (source == ExplorerSource.TELEDRIVE && !showRecentCloud && hasMoreRemote && tdStatus.selectedFolderChatId != 0L) {
         OutlinedButton(
             onClick = { loadRemote(tdStatus.selectedFolderChatId, nextFromMessageId, append = true) },
             enabled = !isLoading,
@@ -771,7 +885,7 @@ private fun categoryIcon(cat: ExplorerFileCategory): ImageVector = when (cat) {
     ExplorerFileCategory.AUDIO -> Icons.Outlined.AudioFile
     ExplorerFileCategory.ARCHIVE -> Icons.Outlined.FolderZip
     ExplorerFileCategory.DOCUMENT -> Icons.Outlined.Description
-    else -> Icons.Outlined.InsertDriveFile
+    else -> Icons.AutoMirrored.Outlined.InsertDriveFile
 }
 
 @Composable
