@@ -247,7 +247,9 @@ internal fun TeleDriveAuthCard(
                         Spacer(Modifier.width(8.dp))
                         Text(
                             if (tdStatus.selectedFolderTitle.isNotBlank()) {
-                                "Subir cola a ${tdStatus.selectedFolderTitle}"
+                                val pathSuffix = tdStatus.selectedVirtualFolderPath
+                                    .takeIf { it.isNotBlank() }?.let { " / $it" }.orEmpty()
+                                "Subir cola a ${tdStatus.selectedFolderTitle}$pathSuffix"
                             } else {
                                 "Selecciona un canal destino"
                             },

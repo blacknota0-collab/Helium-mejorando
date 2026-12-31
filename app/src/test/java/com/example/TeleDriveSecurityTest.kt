@@ -6,6 +6,7 @@ import com.example.data.ai.cloud.CloudChatMessage
 import com.example.data.teledrive.TdLibFloodParser
 import com.example.data.teledrive.TeleDriveBucket
 import com.example.data.teledrive.TeleDriveFileStager
+import com.example.data.teledrive.TeleDrivePaths
 import com.example.data.teledrive.TeleDriveRateLimiter
 import com.example.data.teledrive.TeleDriveValidators
 import com.example.data.teledrive.TeleDriveVault
@@ -101,5 +102,33 @@ class TeleDriveSecurityTest {
         assertEquals(120L, TdLibFloodParser.parseFloodWaitSeconds("FLOOD_WAIT_120"))
         assertNull(TdLibFloodParser.parseFloodWaitSeconds("PHONE_NUMBER_INVALID"))
         assertNull(TdLibFloodParser.parseFloodWaitSeconds(""))
+    }
+
+    @Test
+    fun sanitizesVirtualFolderPathsAndRateLimitsChannelCreation() {
+        assertEquals("Facturas", TeleDrivePaths.sanitizeSegment("  ../Facturas:*?\n  "))
+        assertEquals("Facturas/2026", TeleDrivePaths.joinPath("Facturas/", "2026\\"))
+        assertEquals("Facturas/Enero", TeleDrivePaths.normalizePath("Facturas///Enero/"))
+        assertEquals(
+            "[TD:Facturas/2026] recibo.pdf",
+            TeleDrivePaths.buildUploadCaption("Facturas/2026", "recibo.pdf\n"),
+        )
+        assertEquals("", TeleDrivePaths.buildUploadCaption("", "recibo.pdf"))
+        assertEquals(4, TeleDrivePaths.starterPresets.size)
+
+        var now = 50_000L
+        val limiter = TeleDriveRateLimiter(clockMs = { now }, jitterMsProvider = { 2_000L })
+        assertTrue(limiter.tryAcquire(TeleDriveBucket.CREATE_CHANNEL).allowed)
+        // Must enforce 6s spacing between private channel creations.
+        assertFalse(limiter.tryAcquire(TeleDriveBucket.CREATE_CHANNEL).allowed)
+        now += 6_100L
+        assertTrue(limiter.tryAcquire(TeleDriveBucket.CREATE_CHANNEL).allowed)
+        now += 6_100L
+        assertTrue(limiter.tryAcquire(TeleDriveBucket.CREATE_CHANNEL).allowed)
+        now += 6_100L
+        assertTrue(limiter.tryAcquire(TeleDriveBucket.CREATE_CHANNEL).allowed)
+        now += 6_100L
+        // Max 4 per minute cap reached (matches the 4 starter channels).
+        assertFalse(limiter.tryAcquire(TeleDriveBucket.CREATE_CHANNEL).allowed)
     }
 }

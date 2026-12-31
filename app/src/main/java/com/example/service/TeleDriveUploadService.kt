@@ -40,6 +40,7 @@ class TeleDriveUploadService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val targetChatId = intent?.getLongExtra(EXTRA_TARGET_CHAT_ID, 0L) ?: 0L
+        val targetFolderPath = intent?.getStringExtra(EXTRA_TARGET_FOLDER_PATH).orEmpty()
         val notification = buildNotification("Preparando cola segura de TeleDrive…")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
@@ -67,12 +68,15 @@ class TeleDriveUploadService : Service() {
             while (true) {
                 val job = dao.getNextPendingJob() ?: break
                 val dest = job.targetChatId.takeIf { it != 0L } ?: effectiveChatId
+                val folderPath = job.targetFolderPath.ifBlank {
+                    targetFolderPath.ifBlank { manager.status.value.selectedVirtualFolderPath }
+                }
                 dao.updateJobStatus(job.id, TeleDriveUploadStatus.UPLOADING.name, 0)
                 notifyText("Subiendo ${job.displayName}…")
 
                 val res = manager.uploadStagedFile(
                     context = applicationContext,
-                    job = job,
+                    job = job.copy(targetFolderPath = folderPath),
                     targetChatId = dest,
                     onProgress = { pct ->
                         serviceScope.launch {
@@ -156,6 +160,7 @@ class TeleDriveUploadService : Service() {
 
     companion object {
         const val EXTRA_TARGET_CHAT_ID = "target_chat_id"
+        const val EXTRA_TARGET_FOLDER_PATH = "target_folder_path"
         private const val CHANNEL_ID = "teledrive_sync_channel"
         private const val NOTIFICATION_ID = 4208
     }

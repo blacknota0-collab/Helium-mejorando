@@ -59,16 +59,19 @@ import com.example.data.ai.cloud.AiFallbackRouter
 import com.example.data.ai.cloud.CloudAiProvider
 import com.example.data.ai.cloud.CloudChatMessage
 import com.example.data.security.NetworkShield
+import com.example.data.teledrive.TdAuthState
 import com.example.data.teledrive.TdLibClientManager
 import com.example.data.teledrive.TdLibStatusSnapshot
 import com.example.data.teledrive.TeleDriveDatabase
 import com.example.data.teledrive.TeleDriveFileStager
 import com.example.data.teledrive.TeleDriveFolderEntity
+import com.example.data.teledrive.TeleDrivePaths
 import com.example.data.teledrive.TeleDriveRateLimiter
 import com.example.data.teledrive.TeleDriveUploadJobEntity
 import com.example.data.teledrive.TeleDriveUploadStatus
 import com.example.data.teledrive.TeleDriveValidators
 import com.example.data.teledrive.TeleDriveVault
+import com.example.data.teledrive.TeleDriveVirtualFolderEntity
 import com.example.service.TeleDriveUploadService
 import com.example.data.util.BiometricAuthHelper
 import com.example.ui.screens.video.encontrarActivity
@@ -117,7 +120,12 @@ fun TeleDriveView(
     val folders by dao.observeFolders().collectAsState(initial = emptyList())
     val tdManager = remember { TdLibClientManager.shared }
     val tdStatus by tdManager.status.collectAsState()
+    val virtualFolders by remember(dao, tdStatus.selectedFolderChatId) {
+        dao.observeVirtualFolders(tdStatus.selectedFolderChatId)
+    }.collectAsState(initial = emptyList())
     var tdFeedback by remember { mutableStateOf<String?>(null) }
+    var structureFeedback by remember { mutableStateOf<String?>(null) }
+    var isProvisioning by remember { mutableStateOf(false) }
     val biometricAvailable = remember(context) { BiometricAuthHelper.canUseNativeBiometricPrompt(context) }
 
     LaunchedEffect(Unit) {
@@ -156,8 +164,12 @@ fun TeleDriveView(
                     stagingStatus = "Archivo duplicado detectado (${staged.displayName}): ya está en cola o subido."
                 } else {
                     withContext(Dispatchers.IO) {
+                        val targetChatId = tdStatus.selectedFolderChatId
+                        val targetPath = TeleDrivePaths.normalizePath(tdStatus.selectedVirtualFolderPath)
                         dao.insertUploadJob(
                             TeleDriveUploadJobEntity(
+                                targetChatId = targetChatId,
+                                targetFolderPath = targetPath,
                                 displayName = staged.displayName,
                                 localStagingPath = staged.file.absolutePath,
                                 mimeType = staged.mimeType,
@@ -168,10 +180,12 @@ fun TeleDriveView(
                             ),
                         )
                     }
+                    val destNote = tdStatus.selectedVirtualFolderPath
+                        .takeIf { it.isNotBlank() }?.let { " → $it" }.orEmpty()
                     stagingStatus = if (staged.isDangerousExtension) {
-                        "Preparado con aviso de riesgo (${staged.displayName}). Esperando motor TDLib."
+                        "Preparado con aviso de riesgo (${staged.displayName}$destNote)."
                     } else {
-                        "Listo en cola FIFO (${staged.displayName}, ${TeleDriveValidators.formatBytes(staged.sizeBytes)})."
+                        "Listo en cola FIFO (${staged.displayName}, ${TeleDriveValidators.formatBytes(staged.sizeBytes)}$destNote)."
                     }
                 }
             }.onFailure { err ->
@@ -265,6 +279,9 @@ fun TeleDriveView(
                     0 -> TeleDriveCloudQueueTab(
                         tdStatus = tdStatus,
                         folders = folders,
+                        virtualFolders = virtualFolders,
+                        isProvisioning = isProvisioning,
+                        structureFeedback = structureFeedback,
                         hasCredentials = vaultState.hasTelegramApiId && vaultState.hasTelegramApiHash,
                         dbKeyFingerprint = vaultState.tdLibDbKeyFingerprint,
                         tdFeedback = tdFeedback,
@@ -311,13 +328,98 @@ fun TeleDriveView(
                             }
                         },
                         onSelectFolder = { folder ->
-                            tdManager.selectFolder(folder.chatId, folder.title)
+                            tdManager.selectFolder(folder.chatId, folder.title, "")
                             tdFeedback = "Carpeta destino: ${folder.title}"
+                        },
+                        onSelectVirtualPath = { path ->
+                            tdManager.selectVirtualFolderPath(path)
+                            structureFeedback = if (path.isBlank()) {
+                                "Destino: raíz de ${tdStatus.selectedFolderTitle}"
+                            } else {
+                                "Destino: ${tdStatus.selectedFolderTitle} / $path"
+                            }
+                        },
+                        onCreateChannel = { rawName ->
+                            scope.launch {
+                                isProvisioning = true
+                                structureFeedback = "Creando canal privado «$rawName»…"
+                                tdManager.createPrivateChannel(context.applicationContext, rawName)
+                                    .onSuccess { folder ->
+                                        structureFeedback = "Canal privado creado: ${folder.title}"
+                                    }
+                                    .onFailure { err ->
+                                        structureFeedback = NetworkShield.scrubSensitiveTokens(err.message.orEmpty())
+                                    }
+                                isProvisioning = false
+                                rateMetrics = TeleDriveRateLimiter.shared.snapshot()
+                            }
+                        },
+                        onCreateVirtualFolder = { rawName ->
+                            val chatId = tdStatus.selectedFolderChatId
+                            if (chatId == 0L) return@TeleDriveCloudQueueTab
+                            scope.launch {
+                                val cleanName = TeleDrivePaths.sanitizeSegment(rawName)
+                                val parentPath = TeleDrivePaths.normalizePath(tdStatus.selectedVirtualFolderPath)
+                                val fullPath = TeleDrivePaths.joinPath(parentPath, cleanName)
+                                if (cleanName.isEmpty() || fullPath.isEmpty()) return@launch
+                                val msg = withContext(Dispatchers.IO) {
+                                    val parentId = if (parentPath.isEmpty()) 0L else {
+                                        dao.findVirtualFolder(chatId, parentPath)?.id ?: 0L
+                                    }
+                                    val inserted = dao.insertVirtualFolder(
+                                        TeleDriveVirtualFolderEntity(
+                                            chatId = chatId,
+                                            parentId = parentId,
+                                            name = cleanName,
+                                            fullPath = fullPath,
+                                        ),
+                                    )
+                                    if (inserted > 0L) {
+                                        "Carpeta creada: $fullPath"
+                                    } else {
+                                        "Ya existía la carpeta: $fullPath"
+                                    }
+                                }
+                                tdManager.selectVirtualFolderPath(fullPath)
+                                structureFeedback = msg
+                            }
+                        },
+                        onDeleteVirtualFolder = { folder ->
+                            scope.launch {
+                                withContext(Dispatchers.IO) {
+                                    dao.deleteVirtualFolderSubtree(folder.chatId, folder.fullPath)
+                                }
+                                val active = tdStatus.selectedVirtualFolderPath
+                                if (active == folder.fullPath || active.startsWith("${folder.fullPath}/")) {
+                                    val parent = folder.fullPath.substringBeforeLast('/', missingDelimiterValue = "")
+                                    tdManager.selectVirtualFolderPath(parent)
+                                }
+                                structureFeedback = "Carpeta eliminada de la vista local: ${folder.fullPath}"
+                            }
+                        },
+                        onCreateStarterStructure = {
+                            scope.launch {
+                                isProvisioning = true
+                                structureFeedback = "Preparando estructura base segura…"
+                                tdManager.createStarterStructure(
+                                    context = context.applicationContext,
+                                    existingFolders = folders,
+                                    onProgress = { msg -> structureFeedback = msg },
+                                ).onSuccess { summary ->
+                                    structureFeedback = summary
+                                }.onFailure { err ->
+                                    structureFeedback = NetworkShield.scrubSensitiveTokens(err.message.orEmpty())
+                                }
+                                isProvisioning = false
+                                rateMetrics = TeleDriveRateLimiter.shared.snapshot()
+                            }
                         },
                         onStartUploadQueue = {
                             val destId = tdStatus.selectedFolderChatId
+                            val destPath = tdStatus.selectedVirtualFolderPath
                             val intent = Intent(context, TeleDriveUploadService::class.java).apply {
                                 putExtra(TeleDriveUploadService.EXTRA_TARGET_CHAT_ID, destId)
+                                putExtra(TeleDriveUploadService.EXTRA_TARGET_FOLDER_PATH, destPath)
                             }
                             runCatching {
                                 ContextCompat.startForegroundService(context, intent)
@@ -484,6 +586,9 @@ fun TeleDriveView(
 private fun TeleDriveCloudQueueTab(
     tdStatus: TdLibStatusSnapshot,
     folders: List<TeleDriveFolderEntity>,
+    virtualFolders: List<TeleDriveVirtualFolderEntity>,
+    isProvisioning: Boolean,
+    structureFeedback: String?,
     hasCredentials: Boolean,
     dbKeyFingerprint: String,
     tdFeedback: String?,
@@ -499,6 +604,11 @@ private fun TeleDriveCloudQueueTab(
     onSubmitPassword: (String) -> Unit,
     onRefreshFolders: () -> Unit,
     onSelectFolder: (TeleDriveFolderEntity) -> Unit,
+    onSelectVirtualPath: (String) -> Unit,
+    onCreateChannel: (String) -> Unit,
+    onCreateVirtualFolder: (String) -> Unit,
+    onDeleteVirtualFolder: (TeleDriveVirtualFolderEntity) -> Unit,
+    onCreateStarterStructure: () -> Unit,
     onStartUploadQueue: () -> Unit,
     onLogOut: () -> Unit,
     onStageFile: () -> Unit,
@@ -523,6 +633,20 @@ private fun TeleDriveCloudQueueTab(
         onStartUploadQueue = onStartUploadQueue,
         onLogOut = onLogOut,
     )
+
+    if (tdStatus.authState == TdAuthState.READY) {
+        TeleDriveStructureSection(
+            tdStatus = tdStatus,
+            virtualFolders = virtualFolders,
+            isProvisioning = isProvisioning,
+            structureFeedback = structureFeedback,
+            onSelectVirtualPath = onSelectVirtualPath,
+            onCreateChannel = onCreateChannel,
+            onCreateVirtualFolder = onCreateVirtualFolder,
+            onDeleteVirtualFolder = onDeleteVirtualFolder,
+            onCreateStarterStructure = onCreateStarterStructure,
+        )
+    }
 
     // Anti-ban metrics card
     Surface(
@@ -620,6 +744,13 @@ private fun TeleDriveCloudQueueTab(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        if (job.targetFolderPath.isNotBlank()) {
+                            Text(
+                                "Destino: ${job.targetFolderPath}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                         if (job.errorMessage.isNotBlank()) {
                             Text(
                                 job.errorMessage,

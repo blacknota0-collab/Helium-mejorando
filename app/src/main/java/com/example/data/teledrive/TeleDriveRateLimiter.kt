@@ -19,6 +19,7 @@ enum class TeleDriveBucket(
     DOWNLOAD_CHUNK("Descargas", minSpacingMs = 250L, maxPerMinute = 40, maxConcurrent = 2),
     STREAM_SEEK("Streaming video", minSpacingMs = 350L, maxPerMinute = 30, maxConcurrent = 2),
     AUTH("Inicio de sesión", minSpacingMs = 2_000L, maxPerMinute = 4, maxConcurrent = 1),
+    CREATE_CHANNEL("Crear canales", minSpacingMs = 6_000L, maxPerMinute = 4, maxConcurrent = 1),
 }
 
 data class RateLimitDecision(

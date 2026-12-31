@@ -67,3 +67,79 @@ object TeleDriveValidators {
         return String.format(java.util.Locale.US, "%.2f GB", mb / 1024.0)
     }
 }
+
+data class StarterChannelPreset(
+    val title: String,
+    val description: String,
+    val subfolders: List<String>,
+)
+
+/** Safe name/path helpers for TeleDrive private channels, folders, and nested subfolders. */
+object TeleDrivePaths {
+    private val forbiddenChars = Regex("[\\r\\n\\t/\\\\:*?\"<>|\\u0000-\\u001F]")
+
+    val starterPresets: List<StarterChannelPreset> = listOf(
+        StarterChannelPreset(
+            title = "TD · Documentos",
+            description = "Archivo privado de documentos (TeleDrive).",
+            subfolders = listOf("Personal", "Trabajo", "Facturas"),
+        ),
+        StarterChannelPreset(
+            title = "TD · Videos",
+            description = "Archivo privado de videos (TeleDrive).",
+            subfolders = listOf("Favoritos", "Tutoriales"),
+        ),
+        StarterChannelPreset(
+            title = "TD · Fotos",
+            description = "Archivo privado de fotos (TeleDrive).",
+            subfolders = listOf("Recuerdos", "Capturas"),
+        ),
+        StarterChannelPreset(
+            title = "TD · Respaldos",
+            description = "Respaldos y copias privadas (TeleDrive).",
+            subfolders = listOf("Apps", "Notas"),
+        ),
+    )
+
+    fun sanitizeSegment(raw: String, maxLen: Int = 48): String {
+        return raw.replace(forbiddenChars, " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .trim('.')
+            .trim()
+            .take(maxLen)
+    }
+
+    fun sanitizeChannelTitle(raw: String): String {
+        return raw.replace(Regex("[\\r\\n\\t\\u0000-\\u001F]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .take(64)
+    }
+
+    fun joinPath(parentPath: String, segment: String): String {
+        val cleanSeg = sanitizeSegment(segment)
+        if (cleanSeg.isEmpty()) return normalizePath(parentPath)
+        val cleanParent = normalizePath(parentPath)
+        return if (cleanParent.isEmpty()) cleanSeg else "$cleanParent/$cleanSeg"
+    }
+
+    fun normalizePath(raw: String): String {
+        return raw.split('/')
+            .map { sanitizeSegment(it) }
+            .filter { it.isNotEmpty() }
+            .joinToString("/")
+            .take(240)
+    }
+
+    fun buildUploadCaption(folderPath: String, displayName: String): String {
+        val cleanPath = normalizePath(folderPath)
+        val safeName = displayName.replace(Regex("[\\r\\n\\u0000-\\u001F]"), " ").trim().take(120)
+        return if (cleanPath.isEmpty()) {
+            ""
+        } else {
+            "[TD:$cleanPath] $safeName".take(512)
+        }
+    }
+}
+

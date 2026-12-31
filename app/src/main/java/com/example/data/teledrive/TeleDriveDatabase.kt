@@ -11,6 +11,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "teledrive_folders")
@@ -38,12 +40,29 @@ data class TeleDriveCachedFileEntity(
 )
 
 @Entity(
+    tableName = "teledrive_virtual_folders",
+    indices = [
+        Index(value = ["chatId", "parentId"]),
+        Index(value = ["chatId", "fullPath"], unique = true),
+    ],
+)
+data class TeleDriveVirtualFolderEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val chatId: Long,
+    val parentId: Long = 0L,
+    val name: String,
+    val fullPath: String,
+    val createdAtMs: Long = System.currentTimeMillis(),
+)
+
+@Entity(
     tableName = "teledrive_upload_jobs",
     indices = [Index(value = ["status", "createdAtMs"]), Index(value = ["sha256"])],
 )
 data class TeleDriveUploadJobEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
     val targetChatId: Long = 0L,
+    val targetFolderPath: String = "",
     val displayName: String,
     val localStagingPath: String,
     val mimeType: String,
@@ -67,6 +86,18 @@ interface TeleDriveDao {
 
     @Query("DELETE FROM teledrive_folders WHERE chatId = :chatId")
     suspend fun deleteFolderById(chatId: Long)
+
+    @Query("SELECT * FROM teledrive_virtual_folders WHERE chatId = :chatId ORDER BY fullPath ASC")
+    fun observeVirtualFolders(chatId: Long): Flow<List<TeleDriveVirtualFolderEntity>>
+
+    @Query("SELECT * FROM teledrive_virtual_folders WHERE chatId = :chatId AND fullPath = :fullPath LIMIT 1")
+    suspend fun findVirtualFolder(chatId: Long, fullPath: String): TeleDriveVirtualFolderEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertVirtualFolder(folder: TeleDriveVirtualFolderEntity): Long
+
+    @Query("DELETE FROM teledrive_virtual_folders WHERE chatId = :chatId AND (fullPath = :path OR fullPath LIKE :path || '/%')")
+    suspend fun deleteVirtualFolderSubtree(chatId: Long, path: String)
 
     @Query("SELECT * FROM teledrive_cached_files WHERE chatId = :chatId AND category = :category ORDER BY messageId DESC")
     fun observeCachedFiles(chatId: Long, category: String): Flow<List<TeleDriveCachedFileEntity>>
@@ -114,10 +145,11 @@ interface TeleDriveDao {
 @Database(
     entities = [
         TeleDriveFolderEntity::class,
+        TeleDriveVirtualFolderEntity::class,
         TeleDriveCachedFileEntity::class,
         TeleDriveUploadJobEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class TeleDriveDatabase : RoomDatabase() {
@@ -126,6 +158,32 @@ abstract class TeleDriveDatabase : RoomDatabase() {
     companion object {
         const val DB_NAME = "chatlocal_teledrive.db"
         const val DEFAULT_CACHE_TTL_MS = 10 * 60_000L
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `teledrive_virtual_folders` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `chatId` INTEGER NOT NULL,
+                        `parentId` INTEGER NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `fullPath` TEXT NOT NULL,
+                        `createdAtMs` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_teledrive_virtual_folders_chatId_parentId` ON `teledrive_virtual_folders` (`chatId`, `parentId`)",
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_teledrive_virtual_folders_chatId_fullPath` ON `teledrive_virtual_folders` (`chatId`, `fullPath`)",
+                )
+                db.execSQL(
+                    "ALTER TABLE `teledrive_upload_jobs` ADD COLUMN `targetFolderPath` TEXT NOT NULL DEFAULT ''",
+                )
+            }
+        }
 
         @Volatile
         private var instance: TeleDriveDatabase? = null
@@ -136,7 +194,7 @@ abstract class TeleDriveDatabase : RoomDatabase() {
                     context.applicationContext,
                     TeleDriveDatabase::class.java,
                     DB_NAME,
-                ).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
             }
         }
     }

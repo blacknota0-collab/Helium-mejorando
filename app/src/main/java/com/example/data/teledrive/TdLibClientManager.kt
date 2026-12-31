@@ -36,6 +36,7 @@ data class TdLibStatusSnapshot(
     val statusMessage: String = "",
     val selectedFolderChatId: Long = 0L,
     val selectedFolderTitle: String = "",
+    val selectedVirtualFolderPath: String = "",
     val lastSyncedFoldersCount: Int = 0,
 )
 
@@ -224,10 +225,138 @@ class TdLibClientManager private constructor() {
         return sendTypedRequest("org.drinkless.tdlib.TdApi\$LogOut", emptyMap(), TeleDriveBucket.AUTH).map { Unit }
     }
 
-    fun selectFolder(chatId: Long, title: String) {
+    fun selectFolder(chatId: Long, title: String, virtualFolderPath: String = "") {
         _status.value = _status.value.copy(
             selectedFolderChatId = chatId,
             selectedFolderTitle = title,
+            selectedVirtualFolderPath = TeleDrivePaths.normalizePath(virtualFolderPath),
+        )
+    }
+
+    fun selectVirtualFolderPath(path: String) {
+        _status.value = _status.value.copy(
+            selectedVirtualFolderPath = TeleDrivePaths.normalizePath(path),
+        )
+    }
+
+    /** Creates a private Telegram channel (broadcast channel without username) with anti-ban limits. */
+    suspend fun createPrivateChannel(
+        context: Context,
+        rawTitle: String,
+        description: String = "Carpeta privada de TeleDrive (Chat Local).",
+    ): Result<TeleDriveFolderEntity> = withContext(Dispatchers.IO) {
+        if (_status.value.authState != TdAuthState.READY) {
+            return@withContext Result.failure(IllegalStateException("Inicia sesión en Telegram primero."))
+        }
+        val title = TeleDrivePaths.sanitizeChannelTitle(rawTitle)
+        if (title.length < 2) {
+            return@withContext Result.failure(IllegalArgumentException("Escribe un nombre válido (mínimo 2 caracteres)."))
+        }
+        val gate = TeleDriveRateLimiter.shared.tryAcquire(TeleDriveBucket.CREATE_CHANNEL)
+        if (!gate.allowed) {
+            return@withContext Result.failure(IllegalStateException(gate.reason))
+        }
+
+        val chatObj = sendTypedRequest(
+            "org.drinkless.tdlib.TdApi\$CreateNewSupergroupChat",
+            mapOf(
+                "title" to title,
+                "isForum" to false,
+                "isChannel" to true,
+                "description" to description.take(200),
+                "messageAutoDeleteTime" to 0,
+                "forImport" to false,
+            ),
+            TeleDriveBucket.CREATE_CHANNEL,
+        ).getOrElse { return@withContext Result.failure(it) }
+
+        val chatId = (getField(chatObj, "id") as? Long)
+            ?: return@withContext Result.failure(IllegalStateException("TDLib no devolvió el ID del canal."))
+        cacheKnownChat(chatObj)
+        val folder = TeleDriveFolderEntity(
+            chatId = chatId,
+            title = title,
+            isPrivate = true,
+            lastSyncedAtMs = System.currentTimeMillis(),
+        )
+        TeleDriveDatabase.getInstance(context.applicationContext).teleDriveDao().upsertFolders(listOf(folder))
+        selectFolder(chatId, title, "")
+        Result.success(folder)
+    }
+
+    /**
+     * Safely provisions starter private channels (one by one with 6.5s spacing) plus local
+     * virtual subfolders in Room (zero extra Telegram calls). Skips already-existing channels.
+     */
+    suspend fun createStarterStructure(
+        context: Context,
+        existingFolders: List<TeleDriveFolderEntity>,
+        onProgress: (String) -> Unit,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        if (_status.value.authState != TdAuthState.READY) {
+            return@withContext Result.failure(IllegalStateException("Inicia sesión en Telegram primero."))
+        }
+        val dao = TeleDriveDatabase.getInstance(context.applicationContext).teleDriveDao()
+        val existingByTitle = existingFolders.associateBy { it.title.trim().lowercase(Locale.ROOT) }
+        var createdChannels = 0
+        var reusedChannels = 0
+        var createdSubfolders = 0
+        var firstChatId = 0L
+        var firstTitle = ""
+
+        for ((index, preset) in TeleDrivePaths.starterPresets.withIndex()) {
+            val existing = existingByTitle[preset.title.lowercase(Locale.ROOT)]
+            val targetChatId: Long
+            if (existing != null) {
+                targetChatId = existing.chatId
+                reusedChannels++
+                onProgress("Canal ya existe: ${preset.title}. Creando subcarpetas locales…")
+            } else {
+                onProgress("Creando canal privado ${index + 1}/${TeleDrivePaths.starterPresets.size}: ${preset.title}…")
+                val res = createPrivateChannel(context, preset.title, preset.description)
+                if (res.isFailure) {
+                    val err = NetworkShield.scrubSensitiveTokens(res.exceptionOrNull()?.message.orEmpty())
+                    if (createdChannels > 0 || reusedChannels > 0) {
+                        return@withContext Result.success(
+                            "Creados $createdChannels canales y $createdSubfolders subcarpetas. Pausado por seguridad: $err",
+                        )
+                    }
+                    return@withContext Result.failure(IllegalStateException(err))
+                }
+                targetChatId = res.getOrThrow().chatId
+                createdChannels++
+                if (index < TeleDrivePaths.starterPresets.lastIndex) {
+                    onProgress("Pausa anti-baneo (6.5s) antes del siguiente canal…")
+                    kotlinx.coroutines.delay(6_500L)
+                }
+            }
+
+            if (firstChatId == 0L) {
+                firstChatId = targetChatId
+                firstTitle = preset.title
+            }
+
+            for (sub in preset.subfolders) {
+                val cleanPath = TeleDrivePaths.normalizePath(sub)
+                if (cleanPath.isNotEmpty() && dao.findVirtualFolder(targetChatId, cleanPath) == null) {
+                    val inserted = dao.insertVirtualFolder(
+                        TeleDriveVirtualFolderEntity(
+                            chatId = targetChatId,
+                            parentId = 0L,
+                            name = cleanPath,
+                            fullPath = cleanPath,
+                        ),
+                    )
+                    if (inserted > 0L) createdSubfolders++
+                }
+            }
+        }
+
+        if (firstChatId != 0L) {
+            selectFolder(firstChatId, firstTitle, "")
+        }
+        Result.success(
+            "Listo: $createdChannels canales nuevos ($reusedChannels existentes) y $createdSubfolders carpetas/subcarpetas locales.",
         )
     }
 
@@ -430,19 +559,35 @@ class TdLibClientManager private constructor() {
         return runCatching {
             val inputLocalCls = Class.forName("org.drinkless.tdlib.TdApi\$InputFileLocal")
             val inputLocal = inputLocalCls.getConstructor(String::class.java).newInstance(localPath)
+            val captionText = TeleDrivePaths.buildUploadCaption(job.targetFolderPath, job.displayName)
+            val captionObj = if (captionText.isNotBlank()) buildFormattedText(captionText) else null
 
             if (job.mimeType.startsWith("video/", ignoreCase = true)) {
                 val vidCls = Class.forName("org.drinkless.tdlib.TdApi\$InputMessageVideo")
                 val vid = vidCls.getDeclaredConstructor().newInstance()
                 setField(vid, "video", inputLocal)
                 setField(vid, "supportsStreaming", true)
+                if (captionObj != null) setField(vid, "caption", captionObj)
                 vid
             } else {
                 val docCls = Class.forName("org.drinkless.tdlib.TdApi\$InputMessageDocument")
                 val doc = docCls.getDeclaredConstructor().newInstance()
                 setField(doc, "document", inputLocal)
+                if (captionObj != null) setField(doc, "caption", captionObj)
                 doc
             }
+        }.getOrNull()
+    }
+
+    private fun buildFormattedText(text: String): Any? {
+        return runCatching {
+            val ftCls = Class.forName("org.drinkless.tdlib.TdApi\$FormattedText")
+            val ft = ftCls.getDeclaredConstructor().newInstance()
+            setField(ft, "text", text)
+            val entityCls = Class.forName("org.drinkless.tdlib.TdApi\$TextEntity")
+            val emptyEntities = java.lang.reflect.Array.newInstance(entityCls, 0)
+            setField(ft, "entities", emptyEntities)
+            ft
         }.getOrNull()
     }
 
