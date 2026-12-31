@@ -65,6 +65,9 @@ interface TeleDriveDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertFolders(folders: List<TeleDriveFolderEntity>)
 
+    @Query("DELETE FROM teledrive_folders WHERE chatId = :chatId")
+    suspend fun deleteFolderById(chatId: Long)
+
     @Query("SELECT * FROM teledrive_cached_files WHERE chatId = :chatId AND category = :category ORDER BY messageId DESC")
     fun observeCachedFiles(chatId: Long, category: String): Flow<List<TeleDriveCachedFileEntity>>
 

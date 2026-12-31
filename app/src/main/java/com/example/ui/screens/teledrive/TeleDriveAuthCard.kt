@@ -208,14 +208,20 @@ internal fun TeleDriveAuthCard(
                         }
                     }
 
-                    if (folders.isNotEmpty()) {
+                    val selectableFolders = folders
+                        .filter { it.chatId != 777000L }
+                        .sortedWith(
+                            compareByDescending<TeleDriveFolderEntity> { it.title == "Mensajes guardados" }
+                                .thenBy { it.title.lowercase() },
+                        )
+                    if (selectableFolders.isNotEmpty()) {
                         Text(
                             "Elige tu canal privado destino:",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            folders.take(12).forEach { folder ->
+                            selectableFolders.take(30).forEach { folder ->
                                 FilterChip(
                                     selected = tdStatus.selectedFolderChatId == folder.chatId,
                                     onClick = { onSelectFolder(folder) },
@@ -224,6 +230,12 @@ internal fun TeleDriveAuthCard(
                                 )
                             }
                         }
+                    } else {
+                        Text(
+                            "Pulsa «Cargar canales» para listar «Mensajes guardados» y tus canales privados.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
 
                     Button(

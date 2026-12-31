@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Fingerprint
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
@@ -341,6 +342,14 @@ fun TeleDriveView(
                                 stagingStatus = "Caché temporal limpiado ($removed archivos)."
                             }
                         },
+                        onRetryJob = { job ->
+                            scope.launch {
+                                withContext(Dispatchers.IO) {
+                                    dao.updateJobStatus(job.id, TeleDriveUploadStatus.PENDING.name, 0, "")
+                                }
+                                tdFeedback = "Reintentando ${job.displayName} en cola FIFO."
+                            }
+                        },
                         onDeleteJob = { job ->
                             scope.launch {
                                 withContext(Dispatchers.IO) {
@@ -494,6 +503,7 @@ private fun TeleDriveCloudQueueTab(
     onLogOut: () -> Unit,
     onStageFile: () -> Unit,
     onCleanupStaging: () -> Unit,
+    onRetryJob: (TeleDriveUploadJobEntity) -> Unit,
     onDeleteJob: (TeleDriveUploadJobEntity) -> Unit,
 ) {
     val extra = LocalChatColors.current
@@ -600,11 +610,34 @@ private fun TeleDriveCloudQueueTab(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        val progressSuffix = if (job.status == TeleDriveUploadStatus.UPLOADING.name) {
+                            " (${job.progressPercent}%)"
+                        } else {
+                            ""
+                        }
                         Text(
-                            "${TeleDriveValidators.formatBytes(job.sizeBytes)} · SHA-256 ${job.sha256.take(10)}… · ${job.status}",
+                            "${TeleDriveValidators.formatBytes(job.sizeBytes)} · SHA-256 ${job.sha256.take(10)}… · ${job.status}$progressSuffix",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        if (job.errorMessage.isNotBlank()) {
+                            Text(
+                                job.errorMessage,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                    if (job.status == TeleDriveUploadStatus.FAILED.name ||
+                        job.status == TeleDriveUploadStatus.PAUSED_FLOOD_WAIT.name ||
+                        job.status == TeleDriveUploadStatus.PAUSED_TIMEOUT.name
+                    ) {
+                        IconButton(
+                            onClick = { onRetryJob(job) },
+                            modifier = Modifier.testTag("teledrive_retry_job_${job.id}"),
+                        ) {
+                            Icon(Icons.Outlined.Refresh, contentDescription = "Reintentar subida")
+                        }
                     }
                     IconButton(onClick = { onDeleteJob(job) }) {
                         Icon(Icons.Outlined.DeleteOutline, contentDescription = "Quitar de la cola")

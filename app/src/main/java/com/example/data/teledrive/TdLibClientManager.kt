@@ -73,10 +73,22 @@ class TdLibClientManager private constructor() {
     private var appContextRef: Context? = null
 
     private val activeUploadWaiters = ConcurrentHashMap<String, UploadTracker>()
+    private val activeMessageWaiters = ConcurrentHashMap<Long, UploadTracker>()
+    private val activeFileIdWaiters = ConcurrentHashMap<Int, UploadTracker>()
+    private val knownChats = ConcurrentHashMap<Long, KnownChat>()
 
-    private data class UploadTracker(
+    private data class KnownChat(
+        val chatId: Long,
+        val title: String,
+        val isChannel: Boolean,
+    )
+
+    private class UploadTracker(
+        val localPath: String,
         val deferred: CompletableDeferred<Result<Unit>>,
         val onProgress: (Int) -> Unit,
+        @Volatile var messageId: Long = 0L,
+        @Volatile var fileId: Int = 0,
     )
 
     @Synchronized
@@ -219,7 +231,7 @@ class TdLibClientManager private constructor() {
         )
     }
 
-    /** Loads Telegram chats via GetChats + GetChat respecting TeleDriveRateLimiter and caches them in Room. */
+    /** Loads Saved Messages + Telegram chats via LoadChats/GetChats using UpdateNewChat cache to avoid flooding. */
     suspend fun loadChatsAndCacheFolders(context: Context): Result<List<TeleDriveFolderEntity>> =
         withContext(Dispatchers.IO) {
             if (_status.value.authState != TdAuthState.READY) {
@@ -230,34 +242,101 @@ class TdLibClientManager private constructor() {
                 return@withContext Result.failure(IllegalStateException(gate.reason))
             }
 
-            val chatsObj = sendTypedRequest(
-                "org.drinkless.tdlib.TdApi\$GetChats",
-                mapOf("limit" to 40),
-                TeleDriveBucket.CHAT_LIST,
-            ).getOrElse { return@withContext Result.failure(it) }
-
-            val chatIds = (getField(chatsObj, "chatIds") as? LongArray)?.take(25) ?: emptyList()
-            val folders = mutableListOf<TeleDriveFolderEntity>()
             val now = System.currentTimeMillis()
-            for (chatId in chatIds) {
-                val chatRes = sendTypedRequest(
-                    "org.drinkless.tdlib.TdApi\$GetChat",
-                    mapOf("chatId" to chatId),
+            val foldersById = linkedMapOf<Long, TeleDriveFolderEntity>()
+
+            // 1. Always include "Mensajes guardados" (user's own private cloud chat) via GetMe + CreatePrivateChat.
+            val meObj = sendTypedRequest(
+                "org.drinkless.tdlib.TdApi\$GetMe",
+                emptyMap(),
+                TeleDriveBucket.CHAT_LIST,
+            ).getOrNull()
+            val myUserId = (meObj?.let { getField(it, "id") } as? Long) ?: 0L
+            if (myUserId > 0L) {
+                sendTypedRequest(
+                    "org.drinkless.tdlib.TdApi\$CreatePrivateChat",
+                    mapOf("userId" to myUserId, "force" to false),
                     TeleDriveBucket.CHAT_LIST,
-                ).getOrNull() ?: continue
-                val title = (getField(chatRes, "title") as? String)?.trim().orEmpty()
-                if (title.isNotEmpty()) {
-                    folders += TeleDriveFolderEntity(
-                        chatId = chatId,
-                        title = title.take(120),
+                ).getOrNull()?.let { savedChat ->
+                    cacheKnownChat(savedChat)
+                    val savedId = (getField(savedChat, "id") as? Long) ?: myUserId
+                    foldersById[savedId] = TeleDriveFolderEntity(
+                        chatId = savedId,
+                        title = "Mensajes guardados",
                         isPrivate = true,
                         lastSyncedAtMs = now,
                     )
                 }
             }
 
+            // 2. Ask TDLib to fetch the main chat list from Telegram servers (404 means already fully loaded).
+            val mainList = runCatching {
+                Class.forName("org.drinkless.tdlib.TdApi\$ChatListMain").getDeclaredConstructor().newInstance()
+            }.getOrNull()
+            if (mainList != null) {
+                sendTypedRequest(
+                    "org.drinkless.tdlib.TdApi\$LoadChats",
+                    mapOf("chatList" to mainList, "limit" to 50),
+                    TeleDriveBucket.CHAT_LIST,
+                )
+                // Give UpdateNewChat callbacks a short window to populate the in-memory map.
+                kotlinx.coroutines.delay(350L)
+            }
+
+            val getChatsFields = buildMap<String, Any> {
+                if (mainList != null) put("chatList", mainList)
+                put("limit", 50)
+            }
+            val chatsRes = sendTypedRequest(
+                "org.drinkless.tdlib.TdApi\$GetChats",
+                getChatsFields,
+                TeleDriveBucket.CHAT_LIST,
+            )
+            val chatIds = (chatsRes.getOrNull()?.let { getField(it, "chatIds") } as? LongArray)?.take(50)
+                ?: emptyList()
+
+            for (chatId in chatIds) {
+                if (chatId == TELEGRAM_SERVICE_CHAT_ID || chatId == myUserId) continue
+                val cached = knownChats[chatId] ?: run {
+                    val chatObj = sendTypedRequest(
+                        "org.drinkless.tdlib.TdApi\$GetChat",
+                        mapOf("chatId" to chatId),
+                        TeleDriveBucket.CHAT_LIST,
+                    ).getOrNull() ?: return@run null
+                    cacheKnownChat(chatObj)
+                } ?: continue
+                if (cached.title.isNotBlank()) {
+                    val label = if (cached.isChannel) cached.title else cached.title
+                    foldersById[chatId] = TeleDriveFolderEntity(
+                        chatId = chatId,
+                        title = label.take(120),
+                        isPrivate = true,
+                        lastSyncedAtMs = now,
+                    )
+                }
+            }
+
+            // Include any additional channels already delivered via UpdateNewChat.
+            for (cached in knownChats.values) {
+                if (cached.chatId == TELEGRAM_SERVICE_CHAT_ID || cached.chatId == myUserId) continue
+                if (cached.isChannel && cached.title.isNotBlank() && !foldersById.containsKey(cached.chatId)) {
+                    foldersById[cached.chatId] = TeleDriveFolderEntity(
+                        chatId = cached.chatId,
+                        title = cached.title.take(120),
+                        isPrivate = true,
+                        lastSyncedAtMs = now,
+                    )
+                }
+            }
+
+            val folders = foldersById.values.toList()
             val dao = TeleDriveDatabase.getInstance(context.applicationContext).teleDriveDao()
+            dao.deleteFolderById(TELEGRAM_SERVICE_CHAT_ID)
             if (folders.isNotEmpty()) dao.upsertFolders(folders)
+            // Clear invalid selection if it was Telegram's read-only 777000 notification chat.
+            if (_status.value.selectedFolderChatId == TELEGRAM_SERVICE_CHAT_ID) {
+                _status.value = _status.value.copy(selectedFolderChatId = 0L, selectedFolderTitle = "")
+            }
             _status.value = _status.value.copy(lastSyncedFoldersCount = folders.size)
             Result.success(folders)
         }
@@ -271,6 +350,11 @@ class TdLibClientManager private constructor() {
     ): Result<Unit> = withContext(Dispatchers.IO) {
         if (_status.value.authState != TdAuthState.READY) {
             return@withContext Result.failure(IllegalStateException("Inicia sesión en Telegram antes de subir."))
+        }
+        if (targetChatId == TELEGRAM_SERVICE_CHAT_ID) {
+            return@withContext Result.failure(
+                IllegalStateException("El chat 'Telegram' es solo de avisos. Elige 'Mensajes guardados' o un canal privado."),
+            )
         }
         val file = File(job.localStagingPath)
         if (!file.exists()) {
@@ -286,7 +370,8 @@ class TdLibClientManager private constructor() {
             ?: return@withContext Result.failure(IllegalStateException("No se pudo construir el mensaje TDLib."))
 
         val waiter = CompletableDeferred<Result<Unit>>()
-        activeUploadWaiters[file.absolutePath] = UploadTracker(waiter, onProgress)
+        val tracker = UploadTracker(file.absolutePath, waiter, onProgress)
+        activeUploadWaiters[file.absolutePath] = tracker
 
         val sendRes = sendTypedRequest(
             "org.drinkless.tdlib.TdApi\$SendMessage",
@@ -297,16 +382,48 @@ class TdLibClientManager private constructor() {
             TeleDriveBucket.UPLOAD_SEND,
         )
         if (sendRes.isFailure) {
-            activeUploadWaiters.remove(file.absolutePath)
+            cleanupUploadTracker(tracker)
             return@withContext Result.failure(sendRes.exceptionOrNull()!!)
         }
 
+        val pendingMsg = sendRes.getOrNull()
+        if (pendingMsg != null) {
+            val msgId = (getField(pendingMsg, "id") as? Long) ?: 0L
+            if (msgId != 0L) {
+                tracker.messageId = msgId
+                activeMessageWaiters[msgId] = tracker
+            }
+            val fileId = extractFileIdFromMessage(pendingMsg)
+            if (fileId != 0) {
+                tracker.fileId = fileId
+                activeFileIdWaiters[fileId] = tracker
+            }
+        }
+
         val uploadResult = waiter.await()
-        activeUploadWaiters.remove(file.absolutePath)
+        cleanupUploadTracker(tracker)
         if (uploadResult.isSuccess) {
             TeleDriveFileStager.deleteStagedFileSafely(context.applicationContext, file.absolutePath)
         }
         uploadResult
+    }
+
+    private fun cleanupUploadTracker(tracker: UploadTracker) {
+        activeUploadWaiters.remove(tracker.localPath)
+        if (tracker.messageId != 0L) activeMessageWaiters.remove(tracker.messageId)
+        if (tracker.fileId != 0) activeFileIdWaiters.remove(tracker.fileId)
+    }
+
+    private fun extractFileIdFromMessage(messageObj: Any): Int {
+        val content = getField(messageObj, "content") ?: return 0
+        val fileObj = when (content.javaClass.name) {
+            "org.drinkless.tdlib.TdApi\$MessageDocument" ->
+                getField(content, "document")?.let { getField(it, "document") }
+            "org.drinkless.tdlib.TdApi\$MessageVideo" ->
+                getField(content, "video")?.let { getField(it, "video") }
+            else -> null
+        } ?: return 0
+        return (getField(fileObj, "id") as? Int) ?: 0
     }
 
     private fun buildInputMessageContent(localPath: String, job: TeleDriveUploadJobEntity): Any? {
@@ -336,11 +453,49 @@ class TdLibClientManager private constructor() {
                 val stateObj = getField(obj, "authorizationState") ?: return
                 handleAuthStateChange(stateObj)
             }
+            "org.drinkless.tdlib.TdApi\$UpdateNewChat" -> {
+                val chatObj = getField(obj, "chat") ?: return
+                cacheKnownChat(chatObj)
+            }
+            "org.drinkless.tdlib.TdApi\$UpdateChatTitle" -> {
+                val chatId = (getField(obj, "chatId") as? Long) ?: return
+                val title = (getField(obj, "title") as? String)?.trim().orEmpty()
+                if (title.isNotEmpty()) {
+                    val prev = knownChats[chatId]
+                    knownChats[chatId] = KnownChat(chatId, title, prev?.isChannel ?: false)
+                }
+            }
             "org.drinkless.tdlib.TdApi\$UpdateFile" -> {
                 val fileObj = getField(obj, "file") ?: return
                 handleFileProgress(fileObj)
             }
+            "org.drinkless.tdlib.TdApi\$UpdateMessageSendSucceeded" -> {
+                val oldId = (getField(obj, "oldMessageId") as? Long) ?: return
+                val tracker = activeMessageWaiters[oldId] ?: return
+                tracker.onProgress(100)
+                tracker.deferred.complete(Result.success(Unit))
+            }
+            "org.drinkless.tdlib.TdApi\$UpdateMessageSendFailed" -> {
+                val oldId = (getField(obj, "oldMessageId") as? Long) ?: return
+                val tracker = activeMessageWaiters[oldId] ?: return
+                val errObj = getField(obj, "error")
+                val rawMsg = (errObj?.let { getField(it, "message") } as? String).orEmpty()
+                    .ifBlank { "Telegram rechazó el envío del archivo." }
+                val clean = handleTdError(rawMsg, TeleDriveBucket.UPLOAD_SEND)
+                tracker.deferred.complete(Result.failure(IllegalStateException(clean)))
+            }
         }
+    }
+
+    private fun cacheKnownChat(chatObj: Any): KnownChat? {
+        val chatId = (getField(chatObj, "id") as? Long) ?: return null
+        val title = (getField(chatObj, "title") as? String)?.trim().orEmpty()
+        if (title.isEmpty()) return null
+        val typeObj = getField(chatObj, "type")
+        val isChannel = typeObj != null &&
+            typeObj.javaClass.name == "org.drinkless.tdlib.TdApi\$ChatTypeSupergroup" &&
+            ((getField(typeObj, "isChannel") as? Boolean) == true)
+        return KnownChat(chatId, title, isChannel).also { knownChats[chatId] = it }
     }
 
     private fun handleAuthStateChange(stateObj: Any) {
@@ -365,8 +520,11 @@ class TdLibClientManager private constructor() {
     private fun handleFileProgress(fileObj: Any) {
         val local = getField(fileObj, "local") ?: return
         val remote = getField(fileObj, "remote") ?: return
-        val localPath = getField(local, "path") as? String ?: return
-        val tracker = activeUploadWaiters[localPath] ?: return
+        val localPath = getField(local, "path") as? String
+        val fileId = (getField(fileObj, "id") as? Int) ?: 0
+        val tracker = (localPath?.let { activeUploadWaiters[it] })
+            ?: (if (fileId != 0) activeFileIdWaiters[fileId] else null)
+            ?: return
 
         val uploadedSize = (getField(remote, "uploadedSize") as? Long) ?: 0L
         val totalSize = ((getField(fileObj, "expectedSize") as? Long) ?: 0L)
@@ -531,6 +689,7 @@ class TdLibClientManager private constructor() {
     }
 
     companion object {
+        const val TELEGRAM_SERVICE_CHAT_ID = 777000L
         val shared: TdLibClientManager by lazy { TdLibClientManager() }
     }
 }
