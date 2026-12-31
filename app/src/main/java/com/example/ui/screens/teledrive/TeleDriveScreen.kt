@@ -252,7 +252,7 @@ fun TeleDriveView(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            val tabTitles = listOf("Nube", "IA Híbrida", "Ajustes")
+            val tabTitles = listOf("Archivos", "Subir", "IA", "Ajustes")
             PrimaryTabRow(selectedTabIndex = selectedTab) {
                 tabTitles.forEachIndexed { index, title ->
                     Tab(
@@ -276,7 +276,17 @@ fun TeleDriveView(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 when (selectedTab) {
-                    0 -> TeleDriveCloudQueueTab(
+                    0 -> TeleDriveExplorerTab(
+                        tdStatus = tdStatus,
+                        folders = folders,
+                        virtualFolders = virtualFolders,
+                        onSelectFolder = { folder ->
+                            tdManager.selectFolder(folder.chatId, folder.title, "")
+                        },
+                        onGoToUploadTab = { selectedTab = 1 },
+                    )
+
+                    1 -> TeleDriveCloudQueueTab(
                         tdStatus = tdStatus,
                         folders = folders,
                         virtualFolders = virtualFolders,
@@ -462,7 +472,7 @@ fun TeleDriveView(
                         },
                     )
 
-                    1 -> TeleDriveCloudAiTab(
+                    2 -> TeleDriveCloudAiTab(
                         vault = vaultState,
                         cooldowns = cooldowns,
                         testingProvider = testingProvider,
@@ -545,7 +555,7 @@ fun TeleDriveView(
                         },
                     )
 
-                    2 -> TeleDriveSettingsTab(
+                    3 -> TeleDriveSettingsTab(
                         vault = vaultState,
                         biometricAvailable = biometricAvailable,
                         feedback = settingsFeedback,

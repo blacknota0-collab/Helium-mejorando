@@ -3,8 +3,10 @@ package com.example
 import com.example.data.ai.cloud.AiFallbackRouter
 import com.example.data.ai.cloud.CloudAiProvider
 import com.example.data.ai.cloud.CloudChatMessage
+import com.example.data.teledrive.ExplorerFileCategory
 import com.example.data.teledrive.TdLibFloodParser
 import com.example.data.teledrive.TeleDriveBucket
+import com.example.data.teledrive.TeleDriveCaptionTags
 import com.example.data.teledrive.TeleDriveFileStager
 import com.example.data.teledrive.TeleDrivePaths
 import com.example.data.teledrive.TeleDriveRateLimiter
@@ -130,5 +132,21 @@ class TeleDriveSecurityTest {
         now += 6_100L
         // Max 4 per minute cap reached (matches the 4 starter channels).
         assertFalse(limiter.tryAcquire(TeleDriveBucket.CREATE_CHANNEL).allowed)
+    }
+
+    @Test
+    fun classifiesFilesAndParsesCaptionFolderTags() {
+        assertEquals(ExplorerFileCategory.PHOTO, ExplorerFileCategory.classify("captura.webp", "application/octet-stream"))
+        assertEquals(ExplorerFileCategory.PHOTO, ExplorerFileCategory.classify("foto.JPG", "image/jpeg"))
+        assertEquals(ExplorerFileCategory.VIDEO, ExplorerFileCategory.classify("clip.mkv", "application/octet-stream"))
+        assertEquals(ExplorerFileCategory.AUDIO, ExplorerFileCategory.classify("tema.mp3", "audio/mpeg"))
+        assertEquals(ExplorerFileCategory.ARCHIVE, ExplorerFileCategory.classify("respaldo.rar", "application/octet-stream"))
+        assertEquals(ExplorerFileCategory.ARCHIVE, ExplorerFileCategory.classify("codigo.zip", "application/zip"))
+        assertEquals(ExplorerFileCategory.DOCUMENT, ExplorerFileCategory.classify("factura.pdf", "application/pdf"))
+
+        val caption = "[TD:Documentos/Facturas/2026] recibo.pdf"
+        assertEquals("Documentos/Facturas/2026", TeleDriveCaptionTags.parseFolderPath(caption))
+        assertEquals("recibo.pdf", TeleDriveCaptionTags.stripTag(caption))
+        assertEquals("", TeleDriveCaptionTags.parseFolderPath("sin etiqueta"))
     }
 }

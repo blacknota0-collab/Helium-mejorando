@@ -15,4 +15,10 @@
     <cache-path
         name="chat_camera"
         path="chat_camera/" />
+    <files-path
+        name="teledrive_exports"
+        path="teledrive_exports/" />
+    <cache-path
+        name="teledrive_staging"
+        path="teledrive_staging/" />
 </paths>

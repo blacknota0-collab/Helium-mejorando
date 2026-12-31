@@ -77,6 +77,7 @@ class TdLibClientManager private constructor() {
     private val activeUploadWaiters = ConcurrentHashMap<String, UploadTracker>()
     private val activeMessageWaiters = ConcurrentHashMap<Long, UploadTracker>()
     private val activeFileIdWaiters = ConcurrentHashMap<Int, UploadTracker>()
+    private val activeDownloadWaiters = ConcurrentHashMap<Int, DownloadTracker>()
     private val knownChats = ConcurrentHashMap<Long, KnownChat>()
 
     private data class KnownChat(
@@ -91,6 +92,11 @@ class TdLibClientManager private constructor() {
         val onProgress: (Int) -> Unit,
         @Volatile var messageId: Long = 0L,
         @Volatile var fileId: Int = 0,
+    )
+
+    private class DownloadTracker(
+        val deferred: CompletableDeferred<Result<String>>,
+        val onProgress: (Int) -> Unit,
     )
 
     @Synchronized
@@ -471,6 +477,88 @@ class TdLibClientManager private constructor() {
             Result.success(folders)
         }
 
+    /** Fetches a paginated page of files/photos/videos/audio from a Telegram channel via GetChatHistory. */
+    suspend fun listChannelFiles(
+        chatId: Long,
+        fromMessageId: Long = 0L,
+        limit: Int = 50,
+    ): Result<Pair<List<ExplorerFileItem>, Long>> = withContext(Dispatchers.IO) {
+        if (_status.value.authState != TdAuthState.READY) {
+            return@withContext Result.failure(IllegalStateException("Inicia sesión en Telegram primero."))
+        }
+        val gate = TeleDriveRateLimiter.shared.tryAcquire(TeleDriveBucket.SEARCH_PAGE)
+        if (!gate.allowed) {
+            return@withContext Result.failure(IllegalStateException(gate.reason))
+        }
+        val messagesObj = sendTypedRequest(
+            "org.drinkless.tdlib.TdApi\$GetChatHistory",
+            mapOf(
+                "chatId" to chatId,
+                "fromMessageId" to fromMessageId,
+                "offset" to 0,
+                "limit" to limit.coerceIn(1, 100),
+                "onlyLocal" to false,
+            ),
+            TeleDriveBucket.SEARCH_PAGE,
+        ).getOrElse { return@withContext Result.failure(it) }
+
+        val extracted = TdLibMessageExtractor.extractFiles(chatId, messagesObj)
+        Result.success(extracted)
+    }
+
+    /** Downloads a TDLib file asynchronously with real-time UpdateFile progress respecting anti-ban limits. */
+    suspend fun downloadFile(
+        fileId: Int,
+        priority: Int = 16,
+        onProgress: (Int) -> Unit = {},
+    ): Result<String> = withContext(Dispatchers.IO) {
+        if (_status.value.authState != TdAuthState.READY) {
+            return@withContext Result.failure(IllegalStateException("Inicia sesión en Telegram primero."))
+        }
+        if (fileId == 0) {
+            return@withContext Result.failure(IllegalArgumentException("Archivo inválido."))
+        }
+        val gate = TeleDriveRateLimiter.shared.tryAcquire(TeleDriveBucket.DOWNLOAD_CHUNK)
+        if (!gate.allowed) {
+            return@withContext Result.failure(IllegalStateException(gate.reason))
+        }
+
+        val deferred = CompletableDeferred<Result<String>>()
+        activeDownloadWaiters[fileId] = DownloadTracker(deferred, onProgress)
+
+        val initRes = sendTypedRequest(
+            "org.drinkless.tdlib.TdApi\$DownloadFile",
+            mapOf(
+                "fileId" to fileId,
+                "priority" to priority.coerceIn(1, 32),
+                "offset" to 0L,
+                "limit" to 0L,
+                "synchronous" to false,
+            ),
+            TeleDriveBucket.DOWNLOAD_CHUNK,
+        )
+        if (initRes.isFailure) {
+            activeDownloadWaiters.remove(fileId)
+            return@withContext Result.failure(initRes.exceptionOrNull()!!)
+        }
+
+        // Fast-path if TDLib already has the full file on disk.
+        initRes.getOrNull()?.let { fileObj ->
+            val local = getField(fileObj, "local")
+            val completed = (local?.let { getField(it, "isDownloadingCompleted") } as? Boolean) == true
+            val path = (local?.let { getField(it, "path") } as? String).orEmpty()
+            if (completed && path.isNotBlank() && File(path).exists()) {
+                activeDownloadWaiters.remove(fileId)
+                onProgress(100)
+                return@withContext Result.success(path)
+            }
+        }
+
+        val finalResult = deferred.await()
+        activeDownloadWaiters.remove(fileId)
+        finalResult
+    }
+
     /** Uploads a staged file sequentially with `supportsStreaming = true` for videos and cleans up cache afterward. */
     suspend fun uploadStagedFile(
         context: Context,
@@ -740,13 +828,31 @@ class TdLibClientManager private constructor() {
         val remote = getField(fileObj, "remote") ?: return
         val localPath = getField(local, "path") as? String
         val fileId = (getField(fileObj, "id") as? Int) ?: 0
+        val totalSize = ((getField(fileObj, "expectedSize") as? Long) ?: 0L)
+            .takeIf { it > 0L } ?: ((getField(fileObj, "size") as? Long) ?: 0L)
+
+        // 1. Track active downloads.
+        if (fileId != 0) {
+            activeDownloadWaiters[fileId]?.let { dlTracker ->
+                val downloadedSize = (getField(local, "downloadedSize") as? Long) ?: 0L
+                if (totalSize > 0L) {
+                    val pct = ((downloadedSize * 100L) / totalSize).toInt().coerceIn(0, 100)
+                    dlTracker.onProgress(pct)
+                }
+                val dlDone = (getField(local, "isDownloadingCompleted") as? Boolean) == true
+                if (dlDone && !localPath.isNullOrBlank()) {
+                    dlTracker.onProgress(100)
+                    dlTracker.deferred.complete(Result.success(localPath))
+                }
+            }
+        }
+
+        // 2. Track active uploads.
         val tracker = (localPath?.let { activeUploadWaiters[it] })
             ?: (if (fileId != 0) activeFileIdWaiters[fileId] else null)
             ?: return
 
         val uploadedSize = (getField(remote, "uploadedSize") as? Long) ?: 0L
-        val totalSize = ((getField(fileObj, "expectedSize") as? Long) ?: 0L)
-            .takeIf { it > 0L } ?: ((getField(fileObj, "size") as? Long) ?: 0L)
         if (totalSize > 0L) {
             val pct = ((uploadedSize * 100L) / totalSize).toInt().coerceIn(0, 100)
             tracker.onProgress(pct)
