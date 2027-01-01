@@ -15,7 +15,7 @@ concurrency:
 env:
   # "true": las carpetas que vengan en el ZIP sustituyen por completo a las del repo
   # "false": solo sobrescribe archivos y conserva los demás
-  REEMPLAZAR_CARPETAS: "true"
+  REEMPLAZAR_CARPETAS: "false"
 
 jobs:
   unzip:
