@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <files-path
+        name="generated_images"
+        path="generated_images/" />
+    <files-path
+        name="docs"
+        path="docs/" />
+    <files-path
+        name="chat_photos"
+        path="fotos/" />
+    <cache-path
+        name="shared_maps"
+        path="shared_maps/" />
+    <cache-path
+        name="chat_camera"
+        path="chat_camera/" />
+    <files-path
+        name="teledrive_exports"
+        path="teledrive_exports/" />
+    <cache-path
+        name="teledrive_staging"
+        path="teledrive_staging/" />
+</paths>

@@ -1,0 +1,59 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="app_name">Chat Local</string>
+    <string name="action_ask_chat_local">Preguntar a Chat Local</string>
+    <string name="shortcut_new_message">Nuevo mensaje</string>
+    <string name="shortcut_studio">Estudio de imagen</string>
+    <string name="shortcut_quiz">Cuestionario</string>
+    <string name="widget_new_message">💬\nMensaje</string>
+    <string name="widget_note">📝\nNota</string>
+    <string name="widget_quiz">🎓\nQuiz</string>
+    <string name="back_content_desc">Volver</string>
+
+    <!-- Estudio de Imagen Local -->
+    <string name="image_studio_title">Estudio de Imagen Local</string>
+    <string name="image_studio_subtitle_ready" tools:ignore="PluralsCandidate">QNN + MNN · Sin censura · 100% offline</string>
+    <string name="image_studio_subtitle_pending">Motor nativo pendiente de compilar en GitHub</string>
+    <string name="image_studio_tab_generate">Generar</string>
+    <string name="image_studio_tab_gallery" tools:ignore="PluralsCandidate">Galería (%1$d)</string>
+    <string name="image_studio_unload_desc">Liberar motor de imagen</string>
+    <string name="image_studio_generate_cta">Generar imagen local</string>
+    <string name="image_studio_stop_cta">Detener generación</string>
+    <string name="image_studio_enhance_prompt">Mejorar prompt con E2B / E4B</string>
+    <string name="image_studio_enhance_negative">Mejorar negativo con E2B / E4B</string>
+    <string name="image_studio_negative_title">Prompt negativo</string>
+    <string name="image_studio_import_zip">Importar .zip</string>
+    <string name="image_studio_open_local_dream">Abrir Local Dream instalado</string>
+    <string name="image_studio_live_preview">Vista previa en vivo</string>
+    <string name="image_studio_select_mode">Seleccionar</string>
+    <string name="image_studio_gallery_empty">Todavía no hay imágenes generadas.\nCrea la primera desde la pestaña Generar.</string>
+    <string name="image_studio_attribution">Motor local basado en xororz/local-dream v2.8.1 (CC BY-NC 4.0) · uso personal sin conexión.</string>
+    <string name="common_cancel">Cancelar</string>
+    <string name="common_close">Cerrar</string>
+    <string name="common_delete">Eliminar</string>
+    <string name="common_reuse">Reutilizar</string>
+
+    <!-- Módulo de Video Sin Anuncios -->
+    <string name="video_studio_title">Video Local</string>
+    <string name="video_studio_subtitle">HTTPS · Sin anuncios · IA local</string>
+    <string name="video_search_placeholder">Buscar película, serie o anime…</string>
+    <string name="video_search_ai_placeholder">Describe la escena, trama o tema…</string>
+    <string name="video_search_cta">Buscar</string>
+    <string name="video_search_ai_cta">Buscar con IA Local</string>
+    <string name="video_search_ai_loading">IA identificando título…</string>
+    <string name="video_continue_watching">Seguir viendo</string>
+    <string name="video_sources_title">Fuentes HTTPS</string>
+    <string name="video_direct_url_title">Abrir enlace HTTPS</string>
+    <string name="video_preparing_episodes">Preparando episodios…</string>
+    <string name="video_next_episode">Siguiente</string>
+    <string name="video_episodes_sheet_title">Episodios (%1$d)</string>
+    <string name="video_empty_no_source_title">Configura tu primera fuente HTTPS</string>
+    <string name="video_empty_no_source_body">Añade un catálogo HTTPS compatible o reproduce un enlace directo .m3u8, .mpd, .mp4 o página web con extracción sin anuncios.</string>
+
+    <!-- Buscador Seguro -->
+    <string name="safe_search_title">Buscador Seguro</string>
+    <string name="safe_search_subtitle">HTTPS · Sin JavaScript ni rastreadores</string>
+    <string name="safe_search_placeholder">Buscar en la web o Wikipedia…</string>
+    <string name="safe_search_cta">Buscar de forma segura</string>
+    <string name="safe_search_empty_title">Explora sin rastreadores ni trampas</string>
+    <string name="safe_search_empty_body">Los resultados se abren en modo texto limpio sin scripts, bloqueando descargas de riesgo y filtrando texto oculto o intentos de manipulación de IA.</string>
+</resources>
