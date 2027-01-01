@@ -165,15 +165,11 @@ internal object TdLibMessageExtractor {
     }
 
     internal fun guessMime(fileName: String): String {
-        val ext = fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+        val ext = TeleDriveMimeCatalog.extensionOf(fileName)
         if (ext.isEmpty()) return "application/octet-stream"
-        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: when (ext) {
-            "rar" -> "application/vnd.rar"
-            "7z" -> "application/x-7z-compressed"
-            "webp" -> "image/webp"
-            "md" -> "text/markdown"
-            else -> "application/octet-stream"
-        }
+        val catalogMime = TeleDriveMimeCatalog.resolveMime(fileName, null)
+        if (catalogMime != "application/octet-stream") return catalogMime
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
     }
 }
 

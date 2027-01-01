@@ -18,37 +18,29 @@ enum class ExplorerFileCategory(val label: String) {
     PHOTO("Fotos"),
     VIDEO("Videos"),
     AUDIO("Audio"),
-    ARCHIVE("ZIP/RAR"),
     DOCUMENT("Docs"),
+    CODE("Código"),
+    ARCHIVE("ZIP/RAR"),
     OTHER("Otros"),
     ;
 
     companion object {
-        private val photoExt = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif")
-        private val videoExt = setOf("mp4", "mkv", "mov", "webm", "avi", "m4v", "3gp", "ts")
-        private val audioExt = setOf("mp3", "wav", "flac", "ogg", "m4a", "aac", "opus")
-        private val archiveExt = setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz")
-        private val docExt = setOf(
-            "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
-            "txt", "md", "csv", "json", "xml", "rtf", "epub",
-        )
-
         fun classify(fileName: String, mimeType: String): ExplorerFileCategory {
-            val ext = fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)
-            val mime = mimeType.lowercase(Locale.ROOT)
+            val resolvedMime = TeleDriveMimeCatalog.resolveMime(fileName, mimeType)
             return when {
-                ext in photoExt || mime.startsWith("image/") -> PHOTO
-                ext in videoExt || mime.startsWith("video/") -> VIDEO
-                ext in audioExt || mime.startsWith("audio/") -> AUDIO
-                ext in archiveExt || mime.contains("zip") || mime.contains("rar") || mime.contains("7z") -> ARCHIVE
-                ext in docExt || mime.startsWith("text/") || mime == "application/pdf" -> DOCUMENT
+                TeleDriveMimeCatalog.isImage(fileName, resolvedMime) -> PHOTO
+                TeleDriveMimeCatalog.isVideo(fileName, resolvedMime) -> VIDEO
+                TeleDriveMimeCatalog.isAudio(fileName, resolvedMime) -> AUDIO
+                TeleDriveMimeCatalog.isArchive(fileName, resolvedMime) -> ARCHIVE
+                TeleDriveMimeCatalog.isDocument(fileName, resolvedMime) -> DOCUMENT
+                TeleDriveMimeCatalog.isCodeOrText(fileName, resolvedMime) -> CODE
                 else -> OTHER
             }
         }
     }
 }
 
-/** Unified file item displayed in the MaterialFiles-inspired explorer for both TeleDrive and local app files. */
+/** Unified file item displayed in the native Material 3 explorer for both TeleDrive and local app files. */
 data class ExplorerFileItem(
     val id: String,
     val source: ExplorerSource,
@@ -95,7 +87,7 @@ object TeleDriveCaptionTags {
  */
 object TeleDriveSearchMatcher {
     val quickExtensions: List<String> = listOf(
-        ".jpg", ".png", ".webp", ".mp4", ".mp3", ".txt", ".pdf", ".zip", ".rar", ".exe", ".apk",
+        ".mp4", ".mp3", ".jpg", ".png", ".pdf", ".docx", ".txt", ".kt", ".zip", ".rar", ".7z", ".apk",
     )
 
     fun matches(item: ExplorerFileItem, rawQuery: String): Boolean {

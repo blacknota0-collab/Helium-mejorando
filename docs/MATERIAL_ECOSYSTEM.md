@@ -27,4 +27,4 @@ Ejecuta el comando desde la raíz del repositorio clonado. El script es idempote
 
 ## Arquitectura y licencia
 
-La implementación conserva el motor local de archivos, `GalleryStore`, `MediaViewerDialog`, `AudioPlaybackService`, Media3 y el tema raíz existentes. Se adoptan principios de MaterialFiles (navegación y presentación consistentes, tema coherente y separación entre backend y UI), sin copiar su código fuente. Referencia: https://github.com/blacknota0-collab/MaterialFiles (GPL-3.0).
+La implementación es 100% código nativo de Android (Jetpack Compose, Material 3, Media3, `ImageDecoder`, Room y APIs del sistema) optimizado para dispositivos modernos (p. ej. Galaxy S24 Ultra / Snapdragon 8 Gen 3), sin código ni dependencias GPL. Conserva el motor local de archivos, `GalleryStore`, `MediaViewerDialog`, `AudioPlaybackService`, Media3 y el tema raíz existentes.

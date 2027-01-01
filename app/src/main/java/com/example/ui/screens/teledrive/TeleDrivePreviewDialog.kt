@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.outlined.Share
@@ -461,6 +462,7 @@ private fun FilePropertiesDialog(
         ExplorerFileCategory.AUDIO -> Icons.Outlined.AudioFile
         ExplorerFileCategory.ARCHIVE -> Icons.Outlined.FolderZip
         ExplorerFileCategory.DOCUMENT -> Icons.Outlined.Description
+        ExplorerFileCategory.CODE -> Icons.Outlined.Code
         else -> Icons.AutoMirrored.Outlined.InsertDriveFile
     }
 

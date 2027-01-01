@@ -161,6 +161,9 @@ interface TeleDriveDao {
 
     @Query("DELETE FROM teledrive_upload_jobs WHERE status IN ('COMPLETED', 'CANCELLED')")
     suspend fun clearFinishedJobs()
+
+    @Query("UPDATE teledrive_upload_jobs SET status = 'PENDING', progressPercent = 0, errorMessage = '', updatedAtMs = :nowMs WHERE status IN ('FAILED', 'PAUSED_FLOOD_WAIT', 'PAUSED_TIMEOUT')")
+    suspend fun retryAllFailedJobs(nowMs: Long = System.currentTimeMillis()): Int
 }
 
 @Database(

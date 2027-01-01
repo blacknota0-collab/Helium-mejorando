@@ -6,6 +6,7 @@ import android.util.Base64
 import com.example.data.security.NetworkShield
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -661,12 +662,17 @@ class TdLibClientManager private constructor() {
         finalResult
     }
 
-    /** Uploads a staged file sequentially with `supportsStreaming = true` for videos and cleans up cache afterward. */
+    /**
+     * Uploads a staged file sequentially with `supportsStreaming = true` for videos.
+     * If a video fails due to TDLib schema/codec/metadata issues, automatically retries once
+     * as a lossless `InputMessageDocument` (`disableContentTypeDetection = true`).
+     */
     suspend fun uploadStagedFile(
         context: Context,
         job: TeleDriveUploadJobEntity,
         targetChatId: Long,
         onProgress: (Int) -> Unit,
+        forceAsDocument: Boolean = false,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         if (_status.value.authState != TdAuthState.READY) {
             return@withContext Result.failure(IllegalStateException("Inicia sesión en Telegram antes de subir."))
@@ -686,8 +692,49 @@ class TdLibClientManager private constructor() {
             return@withContext Result.failure(IllegalStateException(gate.reason))
         }
 
-        val contentObj = TdLibReflectionBridge.buildInputMessageContent(file.absolutePath, job)
-            .getOrElse { return@withContext Result.failure(it) }
+        val isVideo = TeleDriveMimeCatalog.isVideo(job.displayName, job.mimeType)
+        val firstAttempt = sendSingleUploadAttempt(
+            file = file,
+            job = job,
+            targetChatId = targetChatId,
+            forceAsDocument = forceAsDocument,
+            onProgress = onProgress,
+        )
+
+        val finalResult = if (firstAttempt.isFailure && !forceAsDocument && isVideo &&
+            shouldFallbackVideoToDocument(firstAttempt.exceptionOrNull()?.message.orEmpty())
+        ) {
+            delay(500L)
+            onProgress(0)
+            sendSingleUploadAttempt(
+                file = file,
+                job = job,
+                targetChatId = targetChatId,
+                forceAsDocument = true,
+                onProgress = onProgress,
+            )
+        } else {
+            firstAttempt
+        }
+
+        if (finalResult.isSuccess) {
+            TeleDriveFileStager.deleteStagedFileSafely(context.applicationContext, file.absolutePath)
+        }
+        finalResult
+    }
+
+    private suspend fun sendSingleUploadAttempt(
+        file: File,
+        job: TeleDriveUploadJobEntity,
+        targetChatId: Long,
+        forceAsDocument: Boolean,
+        onProgress: (Int) -> Unit,
+    ): Result<Unit> {
+        val contentObj = TdLibReflectionBridge.buildInputMessageContent(
+            localPath = file.absolutePath,
+            job = job,
+            forceAsDocument = forceAsDocument,
+        ).getOrElse { return Result.failure(it) }
 
         val waiter = CompletableDeferred<Result<Unit>>()
         val tracker = UploadTracker(file.absolutePath, waiter, onProgress)
@@ -703,7 +750,7 @@ class TdLibClientManager private constructor() {
         )
         if (sendRes.isFailure) {
             cleanupUploadTracker(tracker)
-            return@withContext Result.failure(sendRes.exceptionOrNull()!!)
+            return Result.failure(sendRes.exceptionOrNull()!!)
         }
 
         val pendingMsg = sendRes.getOrNull()
@@ -722,10 +769,21 @@ class TdLibClientManager private constructor() {
 
         val uploadResult = waiter.await()
         cleanupUploadTracker(tracker)
-        if (uploadResult.isSuccess) {
-            TeleDriveFileStager.deleteStagedFileSafely(context.applicationContext, file.absolutePath)
+        return uploadResult
+    }
+
+    private fun shouldFallbackVideoToDocument(errMsg: String): Boolean {
+        val low = errMsg.lowercase(Locale.ROOT)
+        if (low.contains("flood_wait") || low.contains("anti-baneo") ||
+            low.contains("sesión") || low.contains("unauthorized") ||
+            low.contains("chat not found") || low.contains("no rights") ||
+            low.contains("forbidden") || low.contains("too big") ||
+            low.contains("límite") || low.contains("no internet") ||
+            low.contains("network") || low.contains("timeout")
+        ) {
+            return false
         }
-        uploadResult
+        return true
     }
 
     private fun cleanupUploadTracker(tracker: UploadTracker) {

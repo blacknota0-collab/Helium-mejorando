@@ -18,7 +18,7 @@ android {
     versionName = "8.12"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-    ndk { abiFilters += "arm64-v8a" }
+    ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
   }
 
   androidResources {
@@ -98,8 +98,9 @@ android {
     includeInBundle = true
   }
   lint {
-    // La app solo empaqueta librerías nativas arm64-v8a (Local Dream + QNN V75)
+    // La app empaqueta arm64-v8a (Local Dream + QNN V75) y x86_64 (emulador / vista previa)
     disable += "ChromeOsAbiSupport"
+    lintConfig = file("lint.xml")
   }
 }
 

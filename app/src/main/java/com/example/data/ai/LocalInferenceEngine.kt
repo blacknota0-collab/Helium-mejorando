@@ -290,25 +290,9 @@ class LocalInferenceEngine(
     }
 
     private fun decodeSampled(file: File, maxDimension: Int): Bitmap? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.absolutePath, bounds)
-        var sampleSize = 1
-        val maxSide = max(bounds.outWidth, bounds.outHeight)
-        if (maxSide > 0) {
-            while (maxSide / (sampleSize * 2) >= maxDimension) sampleSize *= 2
-        }
-        val direct = BitmapFactory.decodeFile(
-            file.absolutePath,
-            BitmapFactory.Options().apply {
-                inSampleSize = sampleSize
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-                inMutable = false
-            },
-        )
-        if (direct != null) return direct
-
-        // Fallback: ImageDecoder handles WebP/HEIF/AVIF that BitmapFactory may miss
-        return runCatching {
+        // Primary: native Android ImageDecoder (API 29+) performs single-pass decoding
+        // and natively handles JPEG, PNG, WebP, HEIF, and AVIF efficiently on Snapdragon 8 Gen 3.
+        val nativeDecoded = runCatching {
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
                 val maxRaw = max(info.size.width, info.size.height)
                 if (maxRaw > maxDimension) {
@@ -319,9 +303,28 @@ class LocalInferenceEngine(
                     )
                 }
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.memorySizePolicy = ImageDecoder.MEMORY_POLICY_DEFAULT
                 decoder.isMutableRequired = false
             }
         }.getOrNull()
+        if (nativeDecoded != null) return nativeDecoded
+
+        // Legacy fallback if ImageDecoder rejects a malformed container
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        var sampleSize = 1
+        val maxSide = max(bounds.outWidth, bounds.outHeight)
+        if (maxSide > 0) {
+            while (maxSide / (sampleSize * 2) >= maxDimension) sampleSize *= 2
+        }
+        return BitmapFactory.decodeFile(
+            file.absolutePath,
+            BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+                inMutable = false
+            },
+        )
     }
 
     suspend fun ensureLoaded(

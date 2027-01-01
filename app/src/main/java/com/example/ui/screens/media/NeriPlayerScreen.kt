@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.example.data.files.FileManagerEngine
 import com.example.data.teledrive.ExplorerFileCategory
@@ -102,6 +103,7 @@ private val neriAudioExts = setOf("mp3", "m4a", "flac", "wav", "ogg", "opus", "a
  * [TeleDriveFileDedup]) with LRC lyrics, native Equalizer, playback speed, sleep timer,
  * favorites, playlists, shuffle/repeat, and a persistent mini-player bar.
  */
+@androidx.annotation.OptIn(UnstableApi::class)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NeriPlayerScreen(onBack: () -> Unit) {

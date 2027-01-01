@@ -51,8 +51,13 @@ object TeleDriveFileStager {
                 error("El archivo supera el límite seguro de ${TeleDriveValidators.formatBytes(maxBytes)}.")
             }
 
-            val cleanName = sanitizeFileName(rawName)
-            val mimeType = resolver.getType(uri)?.trim()?.takeIf { it.isNotEmpty() } ?: "application/octet-stream"
+            val rawMime = resolver.getType(uri)?.trim().orEmpty()
+            val cleanBaseName = sanitizeFileName(rawName)
+            val cleanName = TeleDriveMimeCatalog.truncatePreservingExtension(
+                TeleDriveMimeCatalog.ensureExtension(cleanBaseName, rawMime),
+                maxLength = 120,
+            )
+            val mimeType = TeleDriveMimeCatalog.resolveMime(cleanName, rawMime)
             val stagingDir = File(context.applicationContext.cacheDir, STAGING_DIR_NAME).apply { mkdirs() }
             val jobDir = File(stagingDir, UUID.randomUUID().toString().take(8)).apply { mkdirs() }
             ensureInsideDir(stagingDir, jobDir)
@@ -80,6 +85,7 @@ object TeleDriveFileStager {
                 } ?: error("No se pudo leer el archivo seleccionado.")
             } catch (t: Throwable) {
                 targetFile.delete()
+                if (jobDir.listFiles().isNullOrEmpty()) jobDir.delete()
                 throw t
             }
 
@@ -89,12 +95,20 @@ object TeleDriveFileStager {
             var vWidth = 0
             var vHeight = 0
             var vDurSec = 0
-            if (mimeType.startsWith("video/", ignoreCase = true)) {
+            if (TeleDriveMimeCatalog.isVideo(cleanName, mimeType)) {
                 val retriever = MediaMetadataRetriever()
                 runCatching {
                     retriever.setDataSource(targetFile.absolutePath)
-                    vWidth = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
-                    vHeight = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                    val rawW = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+                    val rawH = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                    val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+                    if (rotation == 90 || rotation == 270) {
+                        vWidth = rawH
+                        vHeight = rawW
+                    } else {
+                        vWidth = rawW
+                        vHeight = rawH
+                    }
                     val durMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
                     vDurSec = (durMs / 1000L).toInt().coerceAtLeast(0)
                 }
@@ -158,7 +172,7 @@ object TeleDriveFileStager {
         return deleted
     }
 
-    /** Pure-Kotlin filename sanitizer safe against traversal, null bytes, and control chars. */
+    /** Pure-Kotlin filename sanitizer safe against traversal, null bytes, control chars, and long names (preserving extension). */
     fun sanitizeFileName(rawName: String?): String {
         val base = rawName.orEmpty()
             .substringAfterLast('/')
@@ -168,8 +182,8 @@ object TeleDriveFileStager {
             .replace(invalidNameCharsRegex, "_")
             .trim()
             .trim('.')
-            .take(120)
-        return base.ifEmpty { "archivo_${System.currentTimeMillis()}" }
+        val truncated = TeleDriveMimeCatalog.truncatePreservingExtension(base, maxLength = 120)
+        return truncated.ifEmpty { "archivo_${System.currentTimeMillis()}" }
     }
 
     fun isDangerousFileName(name: String): Boolean {

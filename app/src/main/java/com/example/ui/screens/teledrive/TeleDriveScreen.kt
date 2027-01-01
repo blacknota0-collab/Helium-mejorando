@@ -141,6 +141,7 @@ fun TeleDriveView(
     var showNewChannelDialog by remember { mutableStateOf(false) }
 
     var isGridView by remember { mutableStateOf(TeleDriveDrivePrefs.isGridView(context)) }
+    var uploadVideosAsDocument by remember { mutableStateOf(TeleDriveDrivePrefs.isUploadVideosAsDocument(context)) }
     var starredIds by remember { mutableStateOf(TeleDriveDrivePrefs.loadStarredIds(context)) }
     var trashedIds by remember { mutableStateOf(TeleDriveDrivePrefs.loadTrashedIds(context)) }
     var movedPaths by remember { mutableStateOf(TeleDriveDrivePrefs.loadMovedPaths(context)) }
@@ -213,38 +214,65 @@ fun TeleDriveView(
     }
 
     val filePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
-            stagingStatus = "Copiando por bloques de 8 KB y calculando SHA-256…"
-            val res = TeleDriveFileStager.stageUri(context.applicationContext, uri)
-            res.onSuccess { staged ->
-                val dup = withContext(Dispatchers.IO) { dao.findExistingBySha256(staged.sha256) }
-                if (dup != null) {
-                    TeleDriveFileStager.deleteStagedFileSafely(context.applicationContext, staged.file.absolutePath)
-                    stagingStatus = "Duplicado detectado (${staged.displayName}): ya está en cola o subido."
-                } else {
-                    withContext(Dispatchers.IO) {
-                        dao.insertUploadJob(
-                            TeleDriveUploadJobEntity(
-                                targetChatId = tdStatus.selectedFolderChatId,
-                                targetFolderPath = TeleDrivePaths.normalizePath(tdStatus.selectedVirtualFolderPath),
-                                displayName = staged.displayName,
-                                localStagingPath = staged.file.absolutePath,
-                                mimeType = staged.mimeType,
-                                sizeBytes = staged.sizeBytes,
-                                sha256 = staged.sha256,
-                                isDangerousExtension = staged.isDangerousExtension,
-                                status = TeleDriveUploadStatus.PENDING.name,
-                            ),
-                        )
+            var added = 0
+            var duplicates = 0
+            var errors = 0
+            var lastError = ""
+            var lastAddedName = ""
+            val total = uris.size
+
+            uris.forEachIndexed { idx, uri ->
+                stagingStatus = "Preparando ${idx + 1}/$total (bloques de 8 KB + SHA-256)…"
+                val res = TeleDriveFileStager.stageUri(context.applicationContext, uri)
+                res.onSuccess { staged ->
+                    val dup = withContext(Dispatchers.IO) { dao.findExistingBySha256(staged.sha256) }
+                    if (dup != null) {
+                        TeleDriveFileStager.deleteStagedFileSafely(context.applicationContext, staged.file.absolutePath)
+                        duplicates++
+                    } else {
+                        withContext(Dispatchers.IO) {
+                            dao.insertUploadJob(
+                                TeleDriveUploadJobEntity(
+                                    targetChatId = tdStatus.selectedFolderChatId,
+                                    targetFolderPath = TeleDrivePaths.normalizePath(tdStatus.selectedVirtualFolderPath),
+                                    displayName = staged.displayName,
+                                    localStagingPath = staged.file.absolutePath,
+                                    mimeType = staged.mimeType,
+                                    sizeBytes = staged.sizeBytes,
+                                    sha256 = staged.sha256,
+                                    isDangerousExtension = staged.isDangerousExtension,
+                                    status = TeleDriveUploadStatus.PENDING.name,
+                                ),
+                            )
+                        }
+                        added++
+                        lastAddedName = "${staged.displayName} (${TeleDriveValidators.formatBytes(staged.sizeBytes)})"
                     }
-                    stagingStatus = "Listo en cola FIFO: ${staged.displayName} (${TeleDriveValidators.formatBytes(staged.sizeBytes)})"
-                    section = TeleDriveSection.TRANSFERS
+                }.onFailure { err ->
+                    errors++
+                    lastError = NetworkShield.scrubSensitiveTokens(err.message ?: "Error al preparar el archivo.")
                 }
-            }.onFailure { err ->
-                stagingStatus = NetworkShield.scrubSensitiveTokens(err.message ?: "Error al preparar el archivo.")
+            }
+
+            stagingStatus = buildString {
+                if (added == 1) append("Listo en cola FIFO: $lastAddedName")
+                else if (added > 1) append("$added archivos añadidos a la cola FIFO.")
+                if (duplicates > 0) {
+                    if (isNotEmpty()) append(" · ")
+                    append("$duplicates duplicado(s) omitido(s).")
+                }
+                if (errors > 0) {
+                    if (isNotEmpty()) append(" · ")
+                    append(if (errors == 1 && lastError.isNotBlank()) lastError else "$errors con error.")
+                }
+            }.ifBlank { "No se añadió ningún archivo." }
+
+            if (added > 0) {
+                section = TeleDriveSection.TRANSFERS
             }
         }
     }
@@ -574,7 +602,17 @@ fun TeleDriveView(
                         floodHits = rateMetrics.floodWaitHits,
                         globalPauseSec = rateMetrics.globalPauseRemainingSec,
                         stagingStatus = stagingStatus,
+                        uploadVideosAsDocument = uploadVideosAsDocument,
                         jobs = jobs,
+                        onToggleVideosAsDocument = { enabled ->
+                            uploadVideosAsDocument = enabled
+                            TeleDriveDrivePrefs.setUploadVideosAsDocument(context, enabled)
+                            stagingStatus = if (enabled) {
+                                "Modo Documento activo: los videos se enviarán sin compresión ni pérdida."
+                            } else {
+                                "Modo streaming activo con respaldo automático a Documento si falla un video."
+                            }
+                        },
                         onStartTdLib = {
                             tdFeedback = null
                             tdManager.startIfReady(context.applicationContext).onFailure {
@@ -639,7 +677,7 @@ fun TeleDriveView(
                             }.onFailure { tdFeedback = NetworkShield.scrubSensitiveTokens(it.message.orEmpty()) }
                         },
                         onLogOut = { scope.launch { tdManager.logOut().onFailure { tdFeedback = NetworkShield.scrubSensitiveTokens(it.message.orEmpty()) } } },
-                        onStageFile = { filePicker.launch(arrayOf("*/*")) },
+                        onStageFiles = { filePicker.launch(arrayOf("*/*")) },
                         onCleanupStaging = {
                             scope.launch {
                                 val removed = withContext(Dispatchers.IO) { TeleDriveFileStager.cleanupOrphanStagingFiles(context.applicationContext, maxAgeMs = 0L) }
@@ -650,6 +688,18 @@ fun TeleDriveView(
                             scope.launch {
                                 withContext(Dispatchers.IO) { dao.updateJobStatus(job.id, TeleDriveUploadStatus.PENDING.name, 0, "") }
                                 tdFeedback = "Reintentando ${job.displayName} en cola FIFO."
+                            }
+                        },
+                        onRetryAllFailed = {
+                            scope.launch {
+                                val count = withContext(Dispatchers.IO) { dao.retryAllFailedJobs() }
+                                stagingStatus = if (count > 0) "$count archivo(s) devueltos a la cola." else "No había archivos con error."
+                            }
+                        },
+                        onClearCompleted = {
+                            scope.launch {
+                                withContext(Dispatchers.IO) { dao.clearFinishedJobs() }
+                                stagingStatus = "Historial de completados limpio."
                             }
                         },
                         onDeleteJob = { job ->
@@ -732,186 +782,3 @@ fun TeleDriveView(
     }
 }
 
-@Composable
-private fun SimpleNameInputDialog(
-    title: String,
-    label: String,
-    onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit,
-) {
-    var text by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it.take(40) },
-                label = { Text(label) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        },
-        confirmButton = {
-            Button(enabled = text.trim().isNotEmpty(), onClick = { onConfirm(text.trim()) }) { Text("Crear") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
-    )
-}
-
-@Composable
-private fun TeleDriveCloudQueueTab(
-    tdStatus: TdLibStatusSnapshot,
-    folders: List<TeleDriveFolderEntity>,
-    virtualFolders: List<TeleDriveVirtualFolderEntity>,
-    isProvisioning: Boolean,
-    structureFeedback: String?,
-    hasCredentials: Boolean,
-    dbKeyFingerprint: String,
-    tdFeedback: String?,
-    rateAllowed: Int,
-    rateThrottled: Int,
-    floodHits: Int,
-    globalPauseSec: Long,
-    stagingStatus: String?,
-    jobs: List<TeleDriveUploadJobEntity>,
-    onStartTdLib: () -> Unit,
-    onSubmitPhone: (String) -> Unit,
-    onSubmitCode: (String) -> Unit,
-    onSubmitPassword: (String) -> Unit,
-    onRefreshFolders: () -> Unit,
-    onSelectFolder: (TeleDriveFolderEntity) -> Unit,
-    onSelectVirtualPath: (String) -> Unit,
-    onCreateChannel: (String) -> Unit,
-    onCreateVirtualFolder: (String) -> Unit,
-    onDeleteVirtualFolder: (TeleDriveVirtualFolderEntity) -> Unit,
-    onCreateStarterStructure: () -> Unit,
-    onStartUploadQueue: () -> Unit,
-    onLogOut: () -> Unit,
-    onStageFile: () -> Unit,
-    onCleanupStaging: () -> Unit,
-    onRetryJob: (TeleDriveUploadJobEntity) -> Unit,
-    onDeleteJob: (TeleDriveUploadJobEntity) -> Unit,
-) {
-    val extra = LocalChatColors.current
-
-    TeleDriveAuthCard(
-        tdStatus = tdStatus,
-        folders = folders,
-        hasCredentials = hasCredentials,
-        dbKeyFingerprint = dbKeyFingerprint,
-        actionFeedback = tdFeedback,
-        onStartTdLib = onStartTdLib,
-        onSubmitPhone = onSubmitPhone,
-        onSubmitCode = onSubmitCode,
-        onSubmitPassword = onSubmitPassword,
-        onRefreshFolders = onRefreshFolders,
-        onSelectFolder = onSelectFolder,
-        onStartUploadQueue = onStartUploadQueue,
-        onLogOut = onLogOut,
-    )
-
-    if (tdStatus.authState == TdAuthState.READY) {
-        TeleDriveStructureSection(
-            tdStatus = tdStatus,
-            virtualFolders = virtualFolders,
-            isProvisioning = isProvisioning,
-            structureFeedback = structureFeedback,
-            onSelectVirtualPath = onSelectVirtualPath,
-            onCreateChannel = onCreateChannel,
-            onCreateVirtualFolder = onCreateVirtualFolder,
-            onDeleteVirtualFolder = onDeleteVirtualFolder,
-            onCreateStarterStructure = onCreateStarterStructure,
-        )
-    }
-
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, extra.border),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Monitor anti-FLOOD_WAIT", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Text(
-                "Permitidas: $rateAllowed · Espaciadas/frenadas: $rateThrottled · FLOOD_WAIT: $floodHits" +
-                    if (globalPauseSec > 0L) " · Pausa global: ${globalPauseSec}s" else "",
-                style = MaterialTheme.typography.bodySmall,
-                color = if (globalPauseSec > 0L) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-        Button(onClick = onStageFile, modifier = Modifier.weight(1f).testTag("teledrive_stage_file_button")) {
-            Icon(Icons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Preparar archivo")
-        }
-        OutlinedButton(onClick = onCleanupStaging, modifier = Modifier.testTag("teledrive_clean_cache_button")) {
-            Icon(Icons.Outlined.CleaningServices, contentDescription = "Limpiar temporales", modifier = Modifier.size(18.dp))
-        }
-    }
-
-    if (!stagingStatus.isNullOrBlank()) {
-        Text(stagingStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-    }
-
-    Text("Cola FIFO segura (${jobs.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-    if (jobs.isEmpty()) {
-        Text(
-            "Todavía no hay archivos preparados. Al elegir uno, se copia por bloques de 8 KB sin llenar la RAM y se calcula su huella SHA-256 para evitar duplicados.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    } else {
-        jobs.forEach { job ->
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, extra.border),
-                modifier = Modifier.fillMaxWidth().testTag("teledrive_job_${job.id}"),
-            ) {
-                Column {
-                    Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (job.isDangerousExtension) {
-                                    Icon(Icons.Outlined.WarningAmber, contentDescription = "Archivo de riesgo", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                }
-                                Text(job.displayName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            val pctText = if (job.status == TeleDriveUploadStatus.UPLOADING.name) " (${job.progressPercent}%)" else ""
-                            Text(
-                                "${TeleDriveValidators.formatBytes(job.sizeBytes)} · SHA-256 ${job.sha256.take(10)}… · ${job.status}$pctText",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            if (job.targetFolderPath.isNotBlank()) {
-                                Text("Destino: ${job.targetFolderPath}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                            }
-                            if (job.errorMessage.isNotBlank()) {
-                                Text(job.errorMessage, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                        if (job.status == TeleDriveUploadStatus.FAILED.name ||
-                            job.status == TeleDriveUploadStatus.PAUSED_FLOOD_WAIT.name ||
-                            job.status == TeleDriveUploadStatus.PAUSED_TIMEOUT.name
-                        ) {
-                            IconButton(onClick = { onRetryJob(job) }, modifier = Modifier.testTag("teledrive_retry_job_${job.id}")) {
-                                Icon(Icons.Outlined.Refresh, contentDescription = "Reintentar subida")
-                            }
-                        }
-                        IconButton(onClick = { onDeleteJob(job) }) {
-                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Quitar de la cola")
-                        }
-                    }
-                    if (job.status == TeleDriveUploadStatus.UPLOADING.name) {
-                        LinearProgressIndicator(progress = { job.progressPercent / 100f }, modifier = Modifier.fillMaxWidth().height(3.dp))
-                    }
-                }
-            }
-        }
-    }
-}

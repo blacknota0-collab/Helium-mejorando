@@ -28,6 +28,7 @@ object TeleDriveDrivePrefs {
     private const val KEY_TRASHED = "trashed_ids"
     private const val KEY_MOVED = "moved_paths_json"
     private const val KEY_GRID = "grid_view"
+    private const val KEY_VIDEO_AS_DOCUMENT = "upload_videos_as_document"
 
     private val codeOrTextExtensions = setOf(
         "txt", "md", "markdown", "json", "xml", "yaml", "yml", "toml", "ini", "cfg", "log",
@@ -40,6 +41,13 @@ object TeleDriveDrivePrefs {
 
     fun setGridView(context: Context, grid: Boolean) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit { putBoolean(KEY_GRID, grid) }
+    }
+
+    fun isUploadVideosAsDocument(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(KEY_VIDEO_AS_DOCUMENT, false)
+
+    fun setUploadVideosAsDocument(context: Context, asDocument: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit { putBoolean(KEY_VIDEO_AS_DOCUMENT, asDocument) }
     }
 
     fun loadStarredIds(context: Context): Set<String> =

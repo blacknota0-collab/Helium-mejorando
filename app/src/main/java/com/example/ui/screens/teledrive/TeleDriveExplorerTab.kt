@@ -382,7 +382,7 @@ internal fun TeleDriveExplorerTab(
         }
     }
 
-    // Search + toolbar (Grid/List, Sort, Refresh) inspired by MaterialFiles + TeleDrive local index
+    // Search + toolbar (Grid/List, Sort, Refresh) built with native Material 3 + TeleDrive local index
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -487,7 +487,7 @@ internal fun TeleDriveExplorerTab(
         }
     }
 
-    // Interactive Breadcrumb bar (MaterialFiles signature)
+    // Interactive Material 3 breadcrumb bar
     if (source == ExplorerSource.TELEDRIVE && !showRecentCloud && tdStatus.selectedFolderChatId != 0L) {
         val segs = remember(currentFolderPath) {
             if (currentFolderPath.isBlank()) emptyList() else currentFolderPath.split('/')

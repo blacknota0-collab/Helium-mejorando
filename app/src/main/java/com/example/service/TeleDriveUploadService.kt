@@ -67,24 +67,28 @@ class TeleDriveUploadService : Service() {
                 return@launch
             }
 
+            val uploadVideosAsDoc = com.example.data.teledrive.TeleDriveDrivePrefs.isUploadVideosAsDocument(applicationContext)
+            var processedCount = 0
             while (true) {
                 val job = dao.getNextPendingJob() ?: break
+                processedCount++
                 val dest = job.targetChatId.takeIf { it != 0L } ?: effectiveChatId
                 val folderPath = job.targetFolderPath.ifBlank {
                     targetFolderPath.ifBlank { manager.status.value.selectedVirtualFolderPath }
                 }
                 dao.updateJobStatus(job.id, TeleDriveUploadStatus.UPLOADING.name, 0)
-                notifyText("Subiendo ${job.displayName}…")
+                notifyText("Subiendo #$processedCount: ${job.displayName}…")
 
                 val res = manager.uploadStagedFile(
                     context = applicationContext,
                     job = job.copy(targetFolderPath = folderPath),
                     targetChatId = dest,
+                    forceAsDocument = uploadVideosAsDoc,
                     onProgress = { pct ->
                         serviceScope.launch {
                             dao.updateJobStatus(job.id, TeleDriveUploadStatus.UPLOADING.name, pct)
                         }
-                        notifyText("Subiendo ${job.displayName} ($pct%)")
+                        notifyText("Subiendo #$processedCount: ${job.displayName} ($pct%)")
                     },
                 )
 

@@ -174,17 +174,27 @@ class ChatLocalViewModel(app: Application) : AndroidViewModel(app) {
 
     val engine = LocalInferenceEngine(app, repo.fastModelFile, repo.proModelFile, repo.cacheDir)
 
-    val docProcessor = DocumentProcessor(app)
+    private val docProcessorDelegate = lazy { DocumentProcessor(app) }
+    val docProcessor: DocumentProcessor by docProcessorDelegate
 
-    val backupManager = BackupManager(app, repo)
+    private val backupManagerDelegate = lazy { BackupManager(app, repo) }
+    val backupManager: BackupManager by backupManagerDelegate
 
-    val voiceController = VoiceController(app)
+    private val voiceControllerDelegate = lazy {
+        VoiceController(app).apply {
+            setSpeechRate(repo.loadSettings().ttsSpeed)
+        }
+    }
+    val voiceController: VoiceController by voiceControllerDelegate
 
-    val imageRepo = ImageModelRepository(app)
+    private val imageRepoDelegate = lazy { ImageModelRepository(app) }
+    val imageRepo: ImageModelRepository by imageRepoDelegate
 
-    val imageStore = ImageStudioStore(app)
+    private val imageStoreDelegate = lazy { ImageStudioStore(app) }
+    val imageStore: ImageStudioStore by imageStoreDelegate
 
-    val imageEngine = LocalImageEngine(app)
+    private val imageEngineDelegate = lazy { LocalImageEngine(app) }
+    val imageEngine: LocalImageEngine by imageEngineDelegate
 
     val videoRepository: com.example.data.video.VideoRepository by lazy {
         val db = com.example.data.video.VideoDatabase.getInstance(app)
@@ -249,9 +259,8 @@ class ChatLocalViewModel(app: Application) : AndroidViewModel(app) {
 
 
 
-    private var lastQuizStartMs = 0L
-
-    private var rushHourAccumulatedMs = 0L
+    internal var lastQuizStartMs = 0L
+    internal var rushHourAccumulatedMs = 0L
 
 
 
@@ -266,10 +275,6 @@ class ChatLocalViewModel(app: Application) : AndroidViewModel(app) {
         refreshAll()
 
         refreshMemoryInfo()
-
-        val initialSettings = repo.loadSettings()
-
-        voiceController.setSpeechRate(initialSettings.ttsSpeed)
 
         removeThermalListener = com.example.data.image.ThermalGuard.registerListener(getApplication()) {
 
@@ -823,7 +828,7 @@ class ChatLocalViewModel(app: Application) : AndroidViewModel(app) {
 
             level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
 
-        if (severe && !state.imageStudio.isGenerating && state.imageStudio.runtime.isServerRunning) {
+        if (severe && imageEngineDelegate.isInitialized() && !state.imageStudio.isGenerating && state.imageStudio.runtime.isServerRunning) {
 
             imageEngine.stopServer()
 
@@ -1013,7 +1018,7 @@ class ChatLocalViewModel(app: Application) : AndroidViewModel(app) {
 
         }
 
-        voiceController.stop()
+        if (voiceControllerDelegate.isInitialized()) voiceController.stop()
 
         refreshChats()
 
@@ -1522,7 +1527,7 @@ class ChatLocalViewModel(app: Application) : AndroidViewModel(app) {
 
         // Bidirectional RAM swap: stop Image Studio loopback server before loading/running LLM
 
-        if (imageEngine.getRuntimeStatus().isServerRunning && !_uiState.value.imageStudio.isGenerating) {
+        if (imageEngineDelegate.isInitialized() && imageEngine.getRuntimeStatus().isServerRunning && !_uiState.value.imageStudio.isGenerating) {
 
             imageEngine.stopServer()
 
@@ -2452,7 +2457,7 @@ class ChatLocalViewModel(app: Application) : AndroidViewModel(app) {
 
         _uiState.update { it.copy(handsFreeContactPath = null) }
 
-        voiceController.stop()
+        if (voiceControllerDelegate.isInitialized()) voiceController.stop()
 
     }
 
@@ -3442,7 +3447,7 @@ class ChatLocalViewModel(app: Application) : AndroidViewModel(app) {
 
 
 
-    private fun executePrompt(
+    internal fun executePrompt(
 
         title: String,
 
@@ -3912,510 +3917,71 @@ class ChatLocalViewModel(app: Application) : AndroidViewModel(app) {
 
 
 
-    fun startMistakesReview() {
+    fun startMistakesReview() = startMistakesReviewImpl()
 
-        val mistakes = repo.loadMistakes().shuffled()
+    fun generateQuizFromText(text: String, count: Int) = generateQuizFromTextImpl(text, count)
 
-        if (mistakes.isEmpty()) {
-
-            emitToast("No tienes errores pendientes por repasar")
-
-            return
-
-        }
-
-        startQuiz(mistakes, saveable = false, isRushHour = false)
-
-    }
-
-
-
-    fun generateQuizFromText(text: String, count: Int) {
-
-        val material = text.windowed(800, 800, true).shuffled().take(count.coerceIn(4, 8)).joinToString("\n\n")
-
-        if (material.isBlank()) {
-
-            emitToast("No hay texto suficiente para crear el cuestionario")
-
-            return
-
-        }
-
-        executePrompt(
-
-            title = "Creando cuestionario",
-
-            prompt = "$material\n\nCrea $count preguntas de opción múltiple en español solo con ese texto. " +
-
-                "Usa exactamente este formato, sin nada más:\nP: pregunta\nA) opción\nB) opción\nC) opción\nR: letra correcta\nE: frase copiada del texto que lo demuestra",
-
-            progressLabel = { partial -> "Creando preguntas: ${Regex("R:").findAll(partial).count()} de $count" },
-
-        ) { r ->
-
-            val seen = repo.loadSavedQuizzes().flatMap { q -> q.questions.map { it.text.lowercase() } }.toSet()
-
-            val questions = parseQuizQuestions(r, material).filter { it.text.lowercase() !in seen }.take(count)
-
-            if (questions.isEmpty()) {
-
-                _uiState.update { it.copy(toolOverlay = null) }
-
-                emitToast("No salieron preguntas nuevas. Inténtalo de nuevo.")
-
-            } else {
-
-                startQuiz(questions, saveable = true, isRushHour = false)
-
-            }
-
-        }
-
-    }
-
-
-
-    private fun generateRushHour(docName: String, text: String) {
-
-        val material = text.windowed(600, 600, true).shuffled().take(3).joinToString("\n\n")
-
-        executePrompt(
-
-            title = "Preparando Hora pico",
-
-            prompt = "$material\n\nCrea 4 situaciones urgentes de una línea basadas solo en ese texto. Acciones muy cortas. " +
-
-                "Formato exacto, sin nada más:\nP: situación\nA) acción\nB) acción\nC) acción\nR: letra correcta",
-
-            progressLabel = { partial -> "Creando situaciones: ${Regex("R:").findAll(partial).count()} de 4" },
-
-        ) { r ->
-
-            val questions = parseQuizQuestions(r, material)
-
-            if (questions.isEmpty()) {
-
-                _uiState.update { it.copy(toolOverlay = null) }
-
-                emitToast("No se pudieron crear situaciones, inténtalo de nuevo")
-
-            } else {
-
-                repo.saveRushHourQuestions(docName, questions)
-
-                startQuiz(questions, saveable = false, isRushHour = true)
-
-            }
-
-        }
-
-    }
-
-
-
-    private fun parseQuizQuestions(raw: String, material: String): List<QuizQuestion> {
-
-        val regex = Regex("P:\\s*(.+)\\s+A\\)\\s*(.+)\\s+B\\)\\s*(.+)\\s+C\\)\\s*(.+)\\s+R:\\s*([ABC])[^\\n]*(?:\\n\\s*E:\\s*(.+))?")
-
-        fun flat(x: String) = x.lowercase().replace(Regex("\\s+"), " ")
-
-        val flatMaterial = flat(material)
-
-        return regex.findAll(raw.replace("*", "")).map { m ->
-
-            val evidence = m.groupValues[6].trim().trim('"', '«', '»', '“', '”', '.', ' ')
-
-            QuizQuestion(
-
-                text = m.groupValues[1].trim(),
-
-                options = m.groupValues.subList(2, 5).map { it.trim() },
-
-                correctIndex = "ABC".indexOf(m.groupValues[5]),
-
-                evidence = if (evidence.length > 15 && flatMaterial.contains(flat(evidence))) evidence else "",
-
-            )
-
-        }.toList()
-
-    }
-
-
+    private fun generateRushHour(docName: String, text: String) = generateRushHourImpl(docName, text)
 
     fun startQuiz(questions: List<QuizQuestion>, saveable: Boolean, isRushHour: Boolean) {
-
         rushHourAccumulatedMs = 0L
-
         startQuizAt(questions, 0, 0, saveable, isRushHour)
-
     }
-
-
 
     private fun startQuizAt(
-
         questions: List<QuizQuestion>,
-
         index: Int,
-
         score: Int,
-
         saveable: Boolean,
-
         isRushHour: Boolean,
+    ) = startQuizAtImpl(questions, index, score, saveable, isRushHour)
 
-    ) {
+    fun answerQuizQuestion(selectedOptionIndex: Int) = answerQuizQuestionImpl(selectedOptionIndex)
 
-        if (index >= questions.size) {
+    fun nextQuizQuestion() = nextQuizQuestionImpl()
 
-            repo.deleteSession(if (isRushHour) "horapico" else "cuestionario")
+    fun explainCurrentQuizQuestion() = explainCurrentQuizQuestionImpl()
 
-            _uiState.update {
+    fun correctQuizQuestion(updated: QuizQuestion) = correctQuizQuestionImpl(updated)
 
-                it.copy(
-
-                    toolOverlay = ToolOverlay.QuizResult(
-
-                        score = score,
-
-                        total = questions.size,
-
-                        saveable = saveable,
-
-                        questions = questions,
-
-                        elapsedSec = if (isRushHour) rushHourAccumulatedMs / 1000 else null,
-
-                    ),
-
-                )
-
-            }
-
-            refreshMetrics()
-
-            return
-
-        }
-
-        repo.saveQuizSession(questions, index, score, saveable, isRushHour, rushHourAccumulatedMs)
-
-        lastQuizStartMs = System.currentTimeMillis()
-
-        _uiState.update {
-
-            it.copy(
-
-                toolOverlay = ToolOverlay.QuizRun(
-
-                    questions = questions,
-
-                    index = index,
-
-                    score = score,
-
-                    saveable = saveable,
-
-                    isRushHour = isRushHour,
-
-                    optionOrder = questions[index].options.indices.shuffled(),
-
-                    elapsedMs = rushHourAccumulatedMs,
-
-                ),
-
-            )
-
-        }
-
-    }
-
-
-
-    fun answerQuizQuestion(selectedOptionIndex: Int) {
-
-        val run = _uiState.value.toolOverlay as? ToolOverlay.QuizRun ?: return
-
-        if (run.isRushHour) {
-
-            rushHourAccumulatedMs += if (selectedOptionIndex < 0) 20_000L
-
-            else (System.currentTimeMillis() - lastQuizStartMs).coerceIn(0L, 20_000L)
-
-        }
-
-        val q = run.questions[run.index]
-
-        val isCorrect = selectedOptionIndex == q.correctIndex
-
-        repo.recordQuizAnswer(q, isCorrect)
-
-        _uiState.update {
-
-            it.copy(toolOverlay = run.copy(reviewSelectedOption = selectedOptionIndex, elapsedMs = rushHourAccumulatedMs))
-
-        }
-
-    }
-
-
-
-    fun nextQuizQuestion() {
-
-        val run = _uiState.value.toolOverlay as? ToolOverlay.QuizRun ?: return
-
-        val q = run.questions[run.index]
-
-        val gotPoint = if (run.reviewSelectedOption == q.correctIndex) 1 else 0
-
-        startQuizAt(run.questions, run.index + 1, run.score + gotPoint, run.saveable, run.isRushHour)
-
-    }
-
-
-
-    fun explainCurrentQuizQuestion() {
-
-        val run = _uiState.value.toolOverlay as? ToolOverlay.QuizRun ?: return
-
-        val q = run.questions[run.index]
-
-        val fragment = docProcessor.findBestFragment(
-
-            "${q.text} ${q.options.joinToString(" ")}",
-
-            _uiState.value.documents,
-
-        )
-
-        executePrompt(
-
-            title = "Analizando respuesta",
-
-            prompt = "TEXTO:\n$fragment\n\nPregunta: ${q.text}\nOpciones: ${q.options.joinToString(" / ")}\n" +
-
-                "Respuesta marcada como correcta: ${q.options.getOrElse(q.correctIndex) { "" }}\n\n" +
-
-                "Explica en máximo 70 palabras por qué, solo según el texto.",
-
-        ) { explanation ->
-
-            _uiState.update { it.copy(toolOverlay = run.copy(whyExplanation = explanation)) }
-
-        }
-
-    }
-
-
-
-    fun correctQuizQuestion(updated: QuizQuestion) {
-
-        val run = _uiState.value.toolOverlay as? ToolOverlay.QuizRun ?: return
-
-        val old = run.questions[run.index]
-
-        repo.replaceQuestionGlobally(old.text, updated)
-
-        repo.recordQuizAnswer(updated, run.reviewSelectedOption == updated.correctIndex)
-
-        val mutable = run.questions.toMutableList()
-
-        mutable[run.index] = updated
-
-        _uiState.update { it.copy(toolOverlay = run.copy(questions = mutable)) }
-
-    }
-
-
-
-    fun deleteQuizQuestion() {
-
-        val run = _uiState.value.toolOverlay as? ToolOverlay.QuizRun ?: return
-
-        val old = run.questions[run.index]
-
-        repo.replaceQuestionGlobally(old.text, null)
-
-        val remaining = run.questions.filterIndexed { i, _ -> i != run.index }
-
-        startQuizAt(remaining, run.index, run.score, run.saveable, run.isRushHour)
-
-    }
-
-
+    fun deleteQuizQuestion() = deleteQuizQuestionImpl()
 
     fun saveCompletedQuiz(questions: List<QuizQuestion>) {
-
         repo.saveQuiz(questions)
-
         emitToast("Cuestionario guardado ✅")
-
         refreshMetrics()
-
     }
-
-
 
     fun openSavedQuizzes() {
-
         _uiState.update { it.copy(toolOverlay = ToolOverlay.SavedQuizzesList(repo.loadSavedQuizzes())) }
-
     }
-
-
 
     fun deleteSavedQuiz(index: Int) {
-
         repo.deleteSavedQuiz(index)
-
         _uiState.update { it.copy(toolOverlay = ToolOverlay.SavedQuizzesList(repo.loadSavedQuizzes())) }
-
     }
 
-
-
-    fun startFlashcards() {
-
-        val pool = repo.loadSavedQuizzes().flatMap { it.questions }.shuffled()
-
-        if (pool.isEmpty()) {
-
-            emitToast("Guarda un cuestionario primero para crear tarjetas")
-
-            return
-
-        }
-
-        _uiState.update { it.copy(toolOverlay = ToolOverlay.FlashcardsRun(pool, false)) }
-
-    }
-
-
+    fun startFlashcards() = startFlashcardsImpl()
 
     fun flipFlashcard() {
-
         val cur = _uiState.value.toolOverlay as? ToolOverlay.FlashcardsRun ?: return
-
         _uiState.update { it.copy(toolOverlay = cur.copy(revealed = !cur.revealed)) }
-
     }
 
+    fun answerFlashcard(knewIt: Boolean) = answerFlashcardImpl(knewIt)
 
+    // ---------- Trainer (delegated to ChatLocalViewModelQuizDelegate.kt) ----------
 
-    fun answerFlashcard(knewIt: Boolean) {
+    private fun startTrainer(material: String, completed: List<String> = emptyList(), discarded: String = "") =
+        startTrainerImpl(material, completed, discarded)
 
-        val cur = _uiState.value.toolOverlay as? ToolOverlay.FlashcardsRun ?: return
+    fun submitTrainerAnswer(answer: String, correction: String = "") = submitTrainerAnswerImpl(answer, correction)
 
-        if (cur.queue.isEmpty()) return
-
-        val head = cur.queue.first()
-
-        val nextQueue = if (knewIt) cur.queue.drop(1) else cur.queue.drop(1) + head
-
-        if (nextQueue.isEmpty()) {
-
-            _uiState.update { it.copy(toolOverlay = null) }
-
-            emitToast("¡Repaso de tarjetas completado! 🎉")
-
-        } else {
-
-            _uiState.update { it.copy(toolOverlay = ToolOverlay.FlashcardsRun(nextQueue, false)) }
-
-        }
-
-    }
-
-
-
-    // ---------- Trainer ----------
-
-    private fun startTrainer(material: String, completed: List<String> = emptyList(), discarded: String = "") {
-
-        val prompt = buildString {
-
-            appendLine(material)
-
-            appendLine()
-
-            append("Inventa UNA sola situación práctica y breve basada en ese texto y termina preguntando qué haría yo. No des la respuesta.")
-
-            if (completed.isNotEmpty()) append("\nQue sea distinta de estas:\n${completed.joinToString("\n")}")
-
-            if (discarded.isNotEmpty()) append("\nTampoco uses esta: $discarded")
-
-        }
-
-        executePrompt("Preparando escenario", prompt) { scenario ->
-
-            repo.saveTrainerSession(material, completed, scenario)
-
-            _uiState.update {
-
-                it.copy(toolOverlay = ToolOverlay.TrainerRun(material, completed, scenario))
-
-            }
-
-        }
-
-    }
-
-
-
-    fun submitTrainerAnswer(answer: String, correction: String = "") {
-
-        val run = _uiState.value.toolOverlay as? ToolOverlay.TrainerRun ?: return
-
-        val prompt = "${run.material}\n\nSituación: ${run.scenario}\nMi respuesta: $answer\n" +
-
-            (if (correction.isBlank()) "" else "Corrección a tener en cuenta: $correction\n") +
-
-            "\nComo entrenador, di en máximo 90 palabras si es correcta según el texto, por qué y qué faltó."
-
-        executePrompt("Evaluando respuesta", prompt) { feedback ->
-
-            _uiState.update {
-
-                it.copy(toolOverlay = run.copy(lastAnswer = answer, feedback = feedback))
-
-            }
-
-        }
-
-    }
-
-
-
-    fun nextTrainerScenario() {
-
-        val run = _uiState.value.toolOverlay as? ToolOverlay.TrainerRun ?: return
-
-        if (run.completed.size >= 3) {
-
-            repo.deleteSession("entrenador")
-
-            _uiState.update { it.copy(toolOverlay = null) }
-
-            emitToast("¡Sesión de entrenamiento completada!")
-
-        } else {
-
-            startTrainer(run.material, run.completed + run.scenario)
-
-        }
-
-    }
-
-
+    fun nextTrainerScenario() = nextTrainerScenarioImpl()
 
     fun replaceTrainerScenario() {
-
         val run = _uiState.value.toolOverlay as? ToolOverlay.TrainerRun ?: return
-
-        startTrainer(run.material, run.completed, run.scenario)
-
+        startTrainerImpl(run.material, run.completed, run.scenario)
     }
 
 
@@ -4946,994 +4512,54 @@ class ChatLocalViewModel(app: Application) : AndroidViewModel(app) {
 
 
 
-    // ---------- Local Image Studio ----------
+    // ---------- Local Image Studio (delegated to ChatLocalViewModelImageStudioDelegate.kt) ----------
 
-    fun openImageStudio(initialPrompt: String? = null, initialNegative: String? = null) {
+    fun openImageStudio(initialPrompt: String? = null, initialNegative: String? = null) =
+        openImageStudioImpl(initialPrompt, initialNegative)
 
-        val releasedLlm = if (engine.isLoaded && !_uiState.value.isBusy && _uiState.value.handsFreeContactPath == null) {
+    fun closeImageStudio() = closeImageStudioImpl()
 
-            engine.releaseMemory()
+    fun refreshImageStudio() = refreshImageStudioImpl()
 
-            true
+    fun refreshImageModels() = refreshImageModelsImpl()
 
-        } else {
+    fun refreshImageGallery() = refreshImageGalleryImpl()
 
-            false
+    fun refreshImageRuntime() = refreshImageRuntimeImpl()
 
-        }
+    fun updateImageStudioState(transform: (ImageStudioState) -> ImageStudioState) =
+        updateImageStudioStateImpl(transform)
 
-        _uiState.update { cur ->
+    fun selectImageModel(modelId: String) = selectImageModelImpl(modelId)
 
-            cur.copy(
+    fun importImageModelZip(uri: Uri) = importImageModelZipImpl(uri)
 
-                toolOverlay = ToolOverlay.ImageStudio,
+    fun deleteImageModel(model: LocalImageModel) = deleteImageModelImpl(model)
 
-                isModelLoaded = engine.isLoaded,
+    fun enhanceStudioPromptWithLlm(stylesCsv: String) = enhanceStudioPromptWithLlmImpl(stylesCsv)
 
-                loadedSlot = engine.currentLoadedSlot,
+    fun enhanceStudioNegativePromptWithLlm(stylesCsv: String) = enhanceStudioNegativePromptWithLlmImpl(stylesCsv)
 
-                modelStatusText = if (releasedLlm) "LLM liberado para Estudio de Imagen" else cur.modelStatusText,
+    fun startImageGeneration() = startImageGenerationImpl()
 
-                imageStudio = cur.imageStudio.copy(
+    fun cancelImageGeneration() = cancelImageGenerationImpl()
 
-                    prompt = initialPrompt ?: cur.imageStudio.prompt,
+    fun unloadImageServer() = unloadImageServerImpl()
 
-                    negativePrompt = initialNegative ?: cur.imageStudio.negativePrompt,
+    fun deleteGeneratedImage(record: GeneratedImageRecord) = deleteGeneratedImages(listOf(record))
 
-                    errorText = null,
+    fun deleteGeneratedImages(records: List<GeneratedImageRecord>) = deleteGeneratedImagesImpl(records)
 
-                ),
+    fun saveGeneratedImageToGallery(record: GeneratedImageRecord) = saveGeneratedImageToGalleryImpl(record)
 
-            )
+    fun saveGeneratedImagesToGallery(records: List<GeneratedImageRecord>) = saveGeneratedImagesToGalleryImpl(records)
 
-        }
+    fun shareGeneratedImage(record: GeneratedImageRecord) = shareGeneratedImageImpl(record)
 
-        refreshImageStudio()
+    fun sendGeneratedImageToChat(record: GeneratedImageRecord) = sendGeneratedImageToChatImpl(record)
 
-        if (releasedLlm) refreshMemoryInfo()
-
-    }
-
-
-
-    fun closeImageStudio() {
-
-        if (!_uiState.value.imageStudio.isGenerating) {
-
-            imageEngine.stopServer()
-
-        }
-
-        _uiState.update {
-
-            it.copy(
-
-                toolOverlay = null,
-
-                imageStudio = it.imageStudio.copy(runtime = imageEngine.getRuntimeStatus()),
-
-            )
-
-        }
-
-    }
-
-
-
-    fun refreshImageStudio() {
-
-        viewModelScope.launch {
-
-            val data = withContext(Dispatchers.IO) {
-
-                val models = imageRepo.listModels()
-
-                val gallery = imageRepo.loadGallery()
-
-                val trash = imageRepo.loadTrash()
-
-                val albums = imageStore.loadAlbums()
-
-                val vaultConfig = imageStore.loadVaultConfig()
-
-                val runtime = imageEngine.getRuntimeStatus()
-
-                val presets = imageStore.loadPresets()
-
-                val savedSeeds = imageStore.loadSavedSeeds()
-
-                val profiles = imageStore.loadModelProfiles()
-
-                listOf(models, gallery, runtime, presets, savedSeeds, profiles, trash, albums, vaultConfig)
-
-            }
-
-            @Suppress("UNCHECKED_CAST")
-
-            val models = data[0] as List<LocalImageModel>
-
-            @Suppress("UNCHECKED_CAST")
-
-            val gallery = data[1] as List<GeneratedImageRecord>
-
-            val runtime = data[2] as com.example.data.image.ImageRuntimeStatus
-
-            @Suppress("UNCHECKED_CAST")
-
-            val presets = data[3] as List<ImagePreset>
-
-            @Suppress("UNCHECKED_CAST")
-
-            val savedSeeds = data[4] as List<SavedSeedEntry>
-
-            @Suppress("UNCHECKED_CAST")
-
-            val profiles = data[5] as Map<String, ModelProfileMeta>
-
-            @Suppress("UNCHECKED_CAST")
-
-            val trash = data[6] as List<GeneratedImageRecord>
-
-            @Suppress("UNCHECKED_CAST")
-
-            val albums = data[7] as List<com.example.data.image.ImageAlbum>
-
-            val vaultConfig = data[8] as com.example.data.image.ImageVaultConfig
-
-            _uiState.update { cur ->
-
-                val keptSelection = cur.imageStudio.selectedModelId
-
-                    ?.takeIf { id -> models.any { it.id == id } }
-
-                    ?: models.firstOrNull()?.id
-
-                cur.copy(
-
-                    imageStudio = cur.imageStudio.copy(
-
-                        models = models,
-
-                        selectedModelId = keptSelection,
-
-                        gallery = gallery,
-
-                        trash = trash,
-
-                        albums = albums,
-
-                        vaultConfig = vaultConfig,
-
-                        runtime = runtime,
-
-                        presets = presets,
-
-                        savedSeeds = savedSeeds,
-
-                        modelProfiles = profiles,
-
-                    ),
-
-                )
-
-            }
-
-        }
-
-    }
-
-
-
-    fun refreshImageModels() {
-
-        viewModelScope.launch {
-
-            val models = withContext(Dispatchers.IO) { imageRepo.listModels() }
-
-            _uiState.update { cur ->
-
-                val keptSelection = cur.imageStudio.selectedModelId
-
-                    ?.takeIf { id -> models.any { it.id == id } }
-
-                    ?: models.firstOrNull()?.id
-
-                cur.copy(
-
-                    imageStudio = cur.imageStudio.copy(
-
-                        models = models,
-
-                        selectedModelId = keptSelection,
-
-                    ),
-
-                )
-
-            }
-
-        }
-
-    }
-
-
-
-    fun refreshImageGallery() {
-
-        viewModelScope.launch {
-
-            val (gallery, trash) = withContext(Dispatchers.IO) {
-
-                imageRepo.loadGallery() to imageRepo.loadTrash()
-
-            }
-
-            _uiState.update { cur ->
-
-                cur.copy(
-
-                    imageStudio = cur.imageStudio.copy(
-
-                        gallery = gallery,
-
-                        trash = trash,
-
-                    ),
-
-                )
-
-            }
-
-        }
-
-    }
-
-
-
-    fun refreshImageRuntime() {
-
-        val runtime = imageEngine.getRuntimeStatus()
-
-        _uiState.update { cur ->
-
-            cur.copy(imageStudio = cur.imageStudio.copy(runtime = runtime))
-
-        }
-
-    }
-
-
-
-    fun updateImageStudioState(transform: (ImageStudioState) -> ImageStudioState) {
-
-        _uiState.update { it.copy(imageStudio = transform(it.imageStudio)) }
-
-    }
-
-
-
-    fun selectImageModel(modelId: String) {
-
-        _uiState.update { cur ->
-
-            cur.copy(imageStudio = cur.imageStudio.copy(selectedModelId = modelId, errorText = null))
-
-        }
-
-    }
-
-
-
-    fun importImageModelZip(uri: Uri) {
-
-        if (_uiState.value.imageStudio.isImportingModel || _uiState.value.imageStudio.isGenerating) return
-
-        viewModelScope.launch {
-
-            _uiState.update {
-
-                it.copy(
-
-                    imageStudio = it.imageStudio.copy(
-
-                        isImportingModel = true,
-
-                        importStatusText = "Leyendo archivo .zip…",
-
-                        errorText = null,
-
-                    ),
-
-                )
-
-            }
-
-            try {
-
-                val imported = imageRepo.importModelZip(uri) { msg ->
-
-                    _uiState.update { cur ->
-
-                        cur.copy(imageStudio = cur.imageStudio.copy(importStatusText = msg))
-
-                    }
-
-                }
-
-                val models = withContext(Dispatchers.IO) { imageRepo.listModels() }
-
-                _uiState.update { cur ->
-
-                    cur.copy(
-
-                        imageStudio = cur.imageStudio.copy(
-
-                            models = models,
-
-                            selectedModelId = imported.id,
-
-                            isImportingModel = false,
-
-                            importStatusText = "",
-
-                        ),
-
-                    )
-
-                }
-
-                emitToast("Modelo importado: ${imported.name} (${imported.backend.badgeLabel})")
-
-            } catch (e: Throwable) {
-
-                _uiState.update { cur ->
-
-                    cur.copy(
-
-                        imageStudio = cur.imageStudio.copy(
-
-                            isImportingModel = false,
-
-                            importStatusText = "",
-
-                            errorText = e.message ?: "No se pudo importar el .zip",
-
-                        ),
-
-                    )
-
-                }
-
-                emitToast("Error importando modelo: ${e.message}")
-
-            }
-
-        }
-
-    }
-
-
-
-    fun deleteImageModel(model: LocalImageModel) {
-
-        viewModelScope.launch {
-
-            if (_uiState.value.imageStudio.runtime.loadedModelId == model.id) {
-
-                imageEngine.stopServer()
-
-            }
-
-            withContext(Dispatchers.IO) { imageRepo.deleteModel(model) }
-
-            refreshImageModels()
-
-            refreshImageRuntime()
-
-            emitToast("Modelo eliminado")
-
-        }
-
-    }
-
-
-
-    fun enhanceStudioPromptWithLlm(stylesCsv: String) {
-
-        val idea = _uiState.value.imageStudio.prompt.trim()
-
-        if (idea.isBlank()) return
-
-        pushPromptUndoSnapshot()
-
-        imageEngine.stopServer()
-
-        executePrompt(
-
-            title = "Optimizando prompt",
-
-            prompt = if (stylesCsv.isBlank()) idea.take(600) else "${idea.take(600)}\nStyle: $stylesCsv",
-
-            systemInstruction = "You turn a Spanish or English image idea into a Stable Diffusion 1.5 prompt. " +
-
-                "Answer with ONE line only: short English tags separated by commas, at most 30 tags, most important first. No explanations.",
-
-            temperature = 0.4,
-
-        ) { raw ->
-
-            val line = raw.lines().firstOrNull { it.contains(',') } ?: raw
-
-            val merged = if (stylesCsv.isBlank()) line else "$stylesCsv, $line"
-
-            val trimmed = TextProcessing.trimPromptTokens(merged.substringAfter(':').trim(' ', '"', '*', '.'))
-
-            _uiState.update {
-
-                it.copy(
-
-                    toolOverlay = ToolOverlay.ImageStudio,
-
-                    imageStudio = it.imageStudio.copy(
-
-                        prompt = trimmed,
-
-                        originalIdeaEs = it.imageStudio.originalIdeaEs.ifBlank { idea },
-
-                        errorText = null,
-
-                    ),
-
-                )
-
-            }
-
-        }
-
-    }
-
-
-
-    fun enhanceStudioNegativePromptWithLlm(stylesCsv: String) {
-
-        val studio = _uiState.value.imageStudio
-
-        val currentNeg = studio.negativePrompt.trim()
-
-        val positiveCtx = studio.prompt.trim()
-
-        if (currentNeg.isBlank() && positiveCtx.isBlank() && stylesCsv.isBlank()) return
-
-        pushPromptUndoSnapshot()
-
-        imageEngine.stopServer()
-
-        val inputPrompt = buildString {
-
-            if (positiveCtx.isNotBlank()) appendLine("Positive prompt: ${positiveCtx.take(500)}")
-
-            if (stylesCsv.isNotBlank()) appendLine("Style: $stylesCsv")
-
-            if (currentNeg.isNotBlank()) appendLine("Current negative prompt to improve: ${currentNeg.take(500)}")
-
-            else appendLine("Generate a strong negative prompt tailored to the positive prompt and style.")
-
-        }
-
-        executePrompt(
-
-            title = "Optimizando negativo",
-
-            prompt = inputPrompt,
-
-            systemInstruction = "You craft or refine a Stable Diffusion 1.5 negative prompt (things to avoid). " +
-
-                "Translate any Spanish terms to English. Answer with ONE line only: concise English tags separated by commas, " +
-
-                "at most 30 tags, targeting quality issues, anatomy errors, and style mismatches. No explanations.",
-
-            temperature = 0.35,
-
-        ) { raw ->
-
-            val line = raw.lines().firstOrNull { it.contains(',') } ?: raw
-
-            val cleaned = TextProcessing.trimPromptTokens(line.substringAfter(':').trim(' ', '"', '*', '.'))
-
-            if (cleaned.isNotBlank()) {
-
-                _uiState.update {
-
-                    it.copy(
-
-                        toolOverlay = ToolOverlay.ImageStudio,
-
-                        imageStudio = it.imageStudio.copy(negativePrompt = cleaned, errorText = null),
-
-                    )
-
-                }
-
-            }
-
-        }
-
-    }
-
-
-
-    fun startImageGeneration() {
-
-        val studio = _uiState.value.imageStudio
-
-        if (studio.isGenerating || studio.isImportingModel) return
-
-        val model = studio.models.firstOrNull { it.id == studio.selectedModelId }
-
-        if (model == null) {
-
-            emitToast("Primero importa un modelo .zip compatible")
-
-            return
-
-        }
-
-        val prompt = studio.prompt.trim()
-
-        if (prompt.isEmpty()) {
-
-            emitToast("Escribe un prompt para generar")
-
-            return
-
-        }
-
-        if (!imageEngine.isBinaryPresent) {
-
-            _uiState.update {
-
-                it.copy(
-
-                    imageStudio = it.imageStudio.copy(
-
-                        errorText = "El motor nativo QNN aún no está incluido en esta vista previa. Sincroniza a GitHub para compilar el APK v7.2 con el motor integrado.",
-
-                    ),
-
-                )
-
-            }
-
-            return
-
-        }
-
-
-
-        if (engine.isLoaded) {
-
-            engine.releaseMemory()
-
-            _uiState.update {
-
-                it.copy(isModelLoaded = false, loadedSlot = null, modelStatusText = "RAM cedida al Estudio de Imagen")
-
-            }
-
-        }
-
-
-
-        val seed = studio.seedText.toLongOrNull() ?: -1L
-
-        val req = ImageGenerationRequest(
-
-            model = model,
-
-            prompt = prompt,
-
-            negativePrompt = studio.negativePrompt.trim(),
-
-            width = studio.width,
-
-            height = studio.height,
-
-            steps = studio.steps,
-
-            cfg = studio.cfg,
-
-            seed = seed,
-
-            showDiffusionProcess = studio.showLivePreview,
-
-            showDiffusionStride = 2,
-
-        )
-
-
-
-        _uiState.update {
-
-            it.copy(
-
-                imageStudio = it.imageStudio.copy(
-
-                    isGenerating = true,
-
-                    progressStep = 0,
-
-                    progressTotalSteps = req.steps,
-
-                    statusText = "Arrancando ${model.backend.badgeLabel}…",
-
-                    livePreviewBytes = null,
-
-                    errorText = null,
-
-                ),
-
-            )
-
-        }
-
-
-
-        imageGenJob = viewModelScope.launch {
-
-            try {
-
-                val out = imageEngine.generate(
-
-                    request = req,
-
-                    onStatus = { status ->
-
-                        _uiState.update { cur ->
-
-                            cur.copy(imageStudio = cur.imageStudio.copy(statusText = status, runtime = imageEngine.getRuntimeStatus()))
-
-                        }
-
-                    },
-
-                    onProgress = { step, total, preview ->
-
-                        _uiState.update { cur ->
-
-                            cur.copy(
-
-                                imageStudio = cur.imageStudio.copy(
-
-                                    progressStep = step,
-
-                                    progressTotalSteps = total,
-
-                                    livePreviewBytes = preview ?: cur.imageStudio.livePreviewBytes,
-
-                                ),
-
-                            )
-
-                        }
-
-                    },
-
-                )
-
-                val record = withContext(Dispatchers.IO) {
-
-                    imageRepo.saveGeneratedImage(out.pngBytes, req, out.seed, out.width, out.height, out.durationMs)
-
-                }
-
-                val updatedProfiles = withContext(Dispatchers.IO) {
-
-                    recordModelBenchmark(model.id, out.durationMs, req.steps, record.file.absolutePath)
-
-                }
-
-                _uiState.update { cur ->
-
-                    cur.copy(
-
-                        imageStudio = cur.imageStudio.copy(
-
-                            isGenerating = false,
-
-                            livePreviewBytes = null,
-
-                            latestResult = record,
-
-                            gallery = listOf(record) + cur.imageStudio.gallery,
-
-                            modelProfiles = updatedProfiles,
-
-                            statusText = "Listo en ${"%.1f".format(out.durationMs / 1000f)} s",
-
-                            runtime = imageEngine.getRuntimeStatus(),
-
-                        ),
-
-                    )
-
-                }
-
-                emitToast("Imagen creada en ${"%.1f".format(out.durationMs / 1000f)} s")
-
-            } catch (e: kotlinx.coroutines.CancellationException) {
-
-                _uiState.update { cur ->
-
-                    cur.copy(
-
-                        imageStudio = cur.imageStudio.copy(
-
-                            isGenerating = false,
-
-                            livePreviewBytes = null,
-
-                            statusText = "Generación detenida",
-
-                            runtime = imageEngine.getRuntimeStatus(),
-
-                        ),
-
-                    )
-
-                }
-
-                emitToast("Generación detenida")
-
-            } catch (e: Throwable) {
-
-                val msg = e.message ?: "Error al generar imagen"
-
-                _uiState.update { cur ->
-
-                    cur.copy(
-
-                        imageStudio = cur.imageStudio.copy(
-
-                            isGenerating = false,
-
-                            livePreviewBytes = null,
-
-                            errorText = msg,
-
-                            runtime = imageEngine.getRuntimeStatus(),
-
-                        ),
-
-                    )
-
-                }
-
-                emitToast(msg.take(120))
-
-            }
-
-        }
-
-    }
-
-
-
-    fun cancelImageGeneration() {
-
-        imageEngine.cancelGeneration()
-
-        imageGenJob?.cancel()
-
-    }
-
-
-
-    fun unloadImageServer() {
-
-        if (_uiState.value.imageStudio.isGenerating) {
-
-            emitToast("Detén la generación primero")
-
-            return
-
-        }
-
-        imageEngine.stopServer()
-
-        _uiState.update { cur ->
-
-            cur.copy(imageStudio = cur.imageStudio.copy(runtime = imageEngine.getRuntimeStatus(), statusText = "Motor descargado de RAM"))
-
-        }
-
-        emitToast("Memoria del motor de imagen liberada")
-
-    }
-
-
-
-    fun deleteGeneratedImage(record: GeneratedImageRecord) {
-
-        deleteGeneratedImages(listOf(record))
-
-    }
-
-
-
-    fun deleteGeneratedImages(records: List<GeneratedImageRecord>) {
-
-        if (records.isEmpty()) return
-
-        val deletedIds = records.mapTo(mutableSetOf()) { it.id }
-
-        viewModelScope.launch {
-
-            val (gallery, trash) = withContext(Dispatchers.IO) {
-
-                imageRepo.softDeleteImages(records)
-
-                imageRepo.loadGallery() to imageRepo.loadTrash()
-
-            }
-
-            _uiState.update { cur ->
-
-                cur.copy(
-
-                    imageStudio = cur.imageStudio.copy(
-
-                        gallery = gallery,
-
-                        trash = trash,
-
-                        lastTrashedBatch = records,
-
-                        latestResult = cur.imageStudio.latestResult?.takeUnless { it.id in deletedIds },
-
-                    ),
-
-                )
-
-            }
-
-            emitToast(
-
-                if (records.size == 1) "Movida a Papelera (30 días)"
-
-                else "${records.size} movidas a Papelera (30 días)",
-
-            )
-
-        }
-
-    }
-
-
-
-    fun saveGeneratedImageToGallery(record: GeneratedImageRecord) {
-
-        viewModelScope.launch {
-
-            imageRepo.saveToDeviceGallery(record)
-
-                .onSuccess { emitToast("Guardada en Galería (Pictures/ChatLocal)") }
-
-                .onFailure { emitToast("No se pudo guardar: ${it.message}") }
-
-        }
-
-    }
-
-
-
-    fun saveGeneratedImagesToGallery(records: List<GeneratedImageRecord>) {
-
-        if (records.isEmpty()) return
-
-        viewModelScope.launch {
-
-            emitToast("Guardando ${records.size} imágenes…")
-
-            val (saved, failed) = imageRepo.saveMultipleToDeviceGallery(records)
-
-            val msg = when {
-
-                failed == 0 && saved == 1 -> "1 imagen guardada en Galería"
-
-                failed == 0 -> "$saved imágenes guardadas en Galería (Pictures/ChatLocal)"
-
-                else -> "Guardadas $saved, fallaron $failed"
-
-            }
-
-            emitToast(msg)
-
-        }
-
-    }
-
-
-
-    fun shareGeneratedImage(record: GeneratedImageRecord) {
-
-        val strip = _uiState.value.imageStudio.stripMetadataOnShare
-
-        if (!strip || !record.file.extension.equals("png", true)) {
-
-            _events.tryEmit(UiEvent.ShareImage(record.file, if (strip) "" else record.prompt))
-
-            return
-
-        }
-
-        viewModelScope.launch {
-
-            val cleanFile = withContext(Dispatchers.IO) {
-
-                runCatching {
-
-                    val raw = record.file.readBytes()
-
-                    val stripped = com.example.data.image.PngMetadataCodec.stripTextMetadata(raw)
-
-                    val out = File(getApplication<Application>().cacheDir, "share_clean_${record.timestamp}.png")
-
-                    out.writeBytes(stripped)
-
-                    out
-
-                }.getOrDefault(record.file)
-
-            }
-
-            _events.tryEmit(UiEvent.ShareImage(cleanFile, ""))
-
-        }
-
-    }
-
-
-
-    fun sendGeneratedImageToChat(record: GeneratedImageRecord) {
-
-        viewModelScope.launch {
-
-            val target = _uiState.value.openContact
-
-                ?: _uiState.value.contacts.firstOrNull { !it.isGroup }
-
-            if (target == null) {
-
-                emitToast("Crea un chat primero")
-
-                return@launch
-
-            }
-
-            val copied = withContext(Dispatchers.IO) {
-
-                val dest = File(repo.photosDir, "gen_${record.timestamp}.png")
-
-                record.file.copyTo(dest, overwrite = true)
-
-            }
-
-            imageEngine.stopServer()
-
-            _uiState.update {
-
-                it.copy(
-
-                    toolOverlay = null,
-
-                    pendingPhotoSend = PendingPhotoSend(target, copied),
-
-                )
-
-            }
-
-        }
-
+    internal fun emitEvent(event: UiEvent) {
+        _events.tryEmit(event)
     }
 
 
@@ -6156,11 +4782,15 @@ class ChatLocalViewModel(app: Application) : AndroidViewModel(app) {
 
         imageGenJob?.cancel()
 
-        imageEngine.stopServer()
+        if (imageEngineDelegate.isInitialized()) {
+            imageEngine.stopServer()
+        }
 
         engine.releaseMemory()
 
-        voiceController.shutdown()
+        if (voiceControllerDelegate.isInitialized()) {
+            voiceController.shutdown()
+        }
 
         super.onCleared()
 

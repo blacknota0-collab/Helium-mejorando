@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.outlined.Image
@@ -272,6 +273,7 @@ internal fun categoryIcon(cat: ExplorerFileCategory): ImageVector = when (cat) {
     ExplorerFileCategory.AUDIO -> Icons.Outlined.AudioFile
     ExplorerFileCategory.ARCHIVE -> Icons.Outlined.FolderZip
     ExplorerFileCategory.DOCUMENT -> Icons.Outlined.Description
+    ExplorerFileCategory.CODE -> Icons.Outlined.Code
     else -> Icons.AutoMirrored.Outlined.InsertDriveFile
 }
 
@@ -282,5 +284,6 @@ internal fun categoryTint(cat: ExplorerFileCategory): Color = when (cat) {
     ExplorerFileCategory.AUDIO -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
     ExplorerFileCategory.ARCHIVE -> MaterialTheme.colorScheme.surfaceVariant
     ExplorerFileCategory.DOCUMENT -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+    ExplorerFileCategory.CODE -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f)
     else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
 }
