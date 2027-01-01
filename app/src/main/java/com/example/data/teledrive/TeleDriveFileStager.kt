@@ -54,9 +54,10 @@ object TeleDriveFileStager {
             val cleanName = sanitizeFileName(rawName)
             val mimeType = resolver.getType(uri)?.trim()?.takeIf { it.isNotEmpty() } ?: "application/octet-stream"
             val stagingDir = File(context.applicationContext.cacheDir, STAGING_DIR_NAME).apply { mkdirs() }
-            val safeTargetName = "${UUID.randomUUID().toString().take(8)}_$cleanName"
-            val targetFile = File(stagingDir, safeTargetName)
-            ensureInsideDir(stagingDir, targetFile)
+            val jobDir = File(stagingDir, UUID.randomUUID().toString().take(8)).apply { mkdirs() }
+            ensureInsideDir(stagingDir, jobDir)
+            val targetFile = File(jobDir, cleanName)
+            ensureInsideDir(jobDir, targetFile)
 
             val digest = MessageDigest.getInstance("SHA-256")
             var totalBytes = 0L
@@ -123,7 +124,12 @@ object TeleDriveFileStager {
             val baseCanonical = stagingDir.canonicalPath + File.separator
             val fileCanonical = file.canonicalPath
             if (fileCanonical.startsWith(baseCanonical) && file.exists()) {
-                file.delete()
+                val ok = file.delete()
+                val parent = file.parentFile
+                if (parent != null && parent.canonicalPath.startsWith(baseCanonical) && parent.listFiles().isNullOrEmpty()) {
+                    parent.delete()
+                }
+                ok
             } else {
                 false
             }
@@ -139,9 +145,14 @@ object TeleDriveFileStager {
         if (!stagingDir.exists()) return 0
         val cutoff = System.currentTimeMillis() - maxAgeMs
         var deleted = 0
-        stagingDir.listFiles()?.forEach { file ->
-            if (file.isFile && file.lastModified() < cutoff && file.delete()) {
+        stagingDir.listFiles()?.forEach { entry ->
+            if (entry.isFile && entry.lastModified() < cutoff && entry.delete()) {
                 deleted++
+            } else if (entry.isDirectory && entry.lastModified() < cutoff) {
+                entry.listFiles()?.forEach { child ->
+                    if (child.isFile && child.lastModified() < cutoff && child.delete()) deleted++
+                }
+                if (entry.listFiles().isNullOrEmpty()) entry.delete()
             }
         }
         return deleted

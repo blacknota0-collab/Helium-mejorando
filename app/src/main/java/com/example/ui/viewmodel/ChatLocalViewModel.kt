@@ -197,7 +197,7 @@ class ChatLocalViewModel(app: Application) : AndroidViewModel(app) {
 
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
-    private val _streamingText = MutableStateFlow("")
+    internal val _streamingText = MutableStateFlow("")
 
     val streamingText: StateFlow<String> = _streamingText.asStateFlow()
 
@@ -1499,6 +1499,15 @@ class ChatLocalViewModel(app: Application) : AndroidViewModel(app) {
 
             return
 
+        }
+
+        if (com.example.data.ai.cloud.CloudAiAgents.isCloudChat(contact)) {
+            val prev = repo.loadMessages(contact.file)
+            val finalCloudText = if (state.quotedMessage.isNotBlank()) {
+                "↩ «${state.quotedMessage}»\n\n$trimmed"
+            } else trimmed
+            sendToCloudAiChat(contact, finalCloudText, prev)
+            return
         }
 
         if (!engine.isModelPresent) {

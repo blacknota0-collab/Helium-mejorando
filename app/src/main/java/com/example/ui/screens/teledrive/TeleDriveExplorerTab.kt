@@ -254,9 +254,7 @@ internal fun TeleDriveExplorerTab(
         val base = when {
             source == ExplorerSource.APP_LOCAL -> localItems
             showRecentCloud || searchQuery.isNotBlank() -> {
-                (remoteItems + cachedItemsAsExplorer).distinctBy {
-                    "${it.chatId}_${it.fileName}_${it.sizeBytes}"
-                }
+                com.example.data.teledrive.TeleDriveFileDedup.deduplicate(remoteItems + cachedItemsAsExplorer)
             }
             else -> remoteItems
         }

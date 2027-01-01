@@ -17,7 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.CloudQueue
@@ -190,14 +189,6 @@ internal fun TeleDriveWorkspaceDrawerContent(
                 badge = if (activeTransfersCount > 0) activeTransfersCount.toString() else null,
                 tag = "td_drawer_transfers",
                 onClick = { onSelectSection(TeleDriveSection.TRANSFERS) },
-            )
-            DrawerNavRow(
-                label = "IA Híbrida",
-                icon = Icons.Outlined.AutoAwesome,
-                selected = activeSection == TeleDriveSection.AI,
-                badge = null,
-                tag = "td_drawer_ai",
-                onClick = { onSelectSection(TeleDriveSection.AI) },
             )
             DrawerNavRow(
                 label = "Ajustes y bóveda",

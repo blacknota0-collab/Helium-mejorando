@@ -84,7 +84,7 @@ private const val MAX_TEXT_PREVIEW_BYTES = 256 * 1024
 private const val MAX_CSV_ROWS = 120
 
 @Composable
-internal fun TeleDrivePreviewDialog(
+fun TeleDrivePreviewDialog(
     item: ExplorerFileItem,
     onDismiss: () -> Unit,
     onOpenExternal: () -> Unit,

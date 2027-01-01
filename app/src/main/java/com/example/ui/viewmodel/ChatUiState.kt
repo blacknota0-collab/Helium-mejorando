@@ -96,6 +96,9 @@ sealed interface ToolOverlay {
     data object SafeSearch : ToolOverlay
     data object TeleDrive : ToolOverlay
     data object FileManager : ToolOverlay
+    data object NeriPlayer : ToolOverlay
+    data object MediaGallery : ToolOverlay
+    data object CloudAiVault : ToolOverlay
     data class ModelStatus(val info: DeviceMemoryInfo, val speedResult: String? = null) : ToolOverlay
     data class StorageCleaner(val stats: StorageStats) : ToolOverlay
     data class SharedTextAction(val text: String) : ToolOverlay

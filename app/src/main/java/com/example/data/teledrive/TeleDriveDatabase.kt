@@ -119,6 +119,13 @@ interface TeleDriveDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCachedFiles(files: List<TeleDriveCachedFileEntity>)
 
+    @Query("UPDATE teledrive_cached_files SET localPath = :localPath, isDownloaded = 1, cachedAtMs = :nowMs WHERE id = :id")
+    suspend fun markCachedFileDownloaded(
+        id: String,
+        localPath: String,
+        nowMs: Long = System.currentTimeMillis(),
+    )
+
     @Query("DELETE FROM teledrive_cached_files WHERE cachedAtMs < :cutoffMs")
     suspend fun evictExpiredCache(cutoffMs: Long)
 

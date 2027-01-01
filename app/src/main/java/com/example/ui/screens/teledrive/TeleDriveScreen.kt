@@ -88,9 +88,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import com.example.data.ai.cloud.AiFallbackRouter
-import com.example.data.ai.cloud.CloudAiProvider
-import com.example.data.ai.cloud.CloudChatMessage
 import com.example.data.security.AppSecurityGuard
 import com.example.data.security.NetworkShield
 import com.example.data.teledrive.TdAuthState
@@ -113,7 +110,6 @@ import com.example.service.TeleDriveUploadService
 import com.example.ui.screens.video.encontrarActivity
 import com.example.ui.theme.LocalChatColors
 import com.example.ui.viewmodel.ChatLocalViewModel
-import com.example.ui.viewmodel.runLocalAiForRouter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -133,7 +129,6 @@ fun TeleDriveView(
     val vault = remember(context) { TeleDriveVault(context.applicationContext) }
     val db = remember(context) { TeleDriveDatabase.getInstance(context.applicationContext) }
     val dao = remember(db) { db.teleDriveDao() }
-    val router = remember { AiFallbackRouter.shared }
 
     var vaultState by remember { mutableStateOf(vault.loadSnapshot()) }
     var unlocked by remember { mutableStateOf(!vaultState.biometricLockEnabled) }
@@ -151,15 +146,8 @@ fun TeleDriveView(
     var movedPaths by remember { mutableStateOf(TeleDriveDrivePrefs.loadMovedPaths(context)) }
 
     var rateMetrics by remember { mutableStateOf(TeleDriveRateLimiter.shared.snapshot()) }
-    var cooldowns by remember { mutableStateOf(router.cooldownSnapshot()) }
     var stagingStatus by remember { mutableStateOf<String?>(null) }
     var settingsFeedback by remember { mutableStateOf<String?>(null) }
-    var testingProvider by remember { mutableStateOf<CloudAiProvider?>(null) }
-    var testFeedback by remember { mutableStateOf<String?>(null) }
-    var routerRunning by remember { mutableStateOf(false) }
-    var routerAnswer by remember { mutableStateOf<String?>(null) }
-    var routerEngineLabel by remember { mutableStateOf<String?>(null) }
-    var routerAttempts by remember { mutableStateOf<List<String>>(emptyList()) }
 
     val jobs by dao.observeUploadJobs().collectAsState(initial = emptyList())
     val folders by dao.observeFolders().collectAsState(initial = emptyList())
@@ -337,7 +325,6 @@ fun TeleDriveView(
                 onSelectSection = { next ->
                     section = next
                     rateMetrics = TeleDriveRateLimiter.shared.snapshot()
-                    cooldowns = router.cooldownSnapshot()
                     scope.launch { drawerState.close() }
                 },
                 onSelectChannel = { folder ->
@@ -675,80 +662,7 @@ fun TeleDriveView(
                         },
                     )
 
-                    TeleDriveSection.AI -> TeleDriveCloudAiTab(
-                        vault = vaultState,
-                        cooldowns = cooldowns,
-                        testingProvider = testingProvider,
-                        testFeedback = testFeedback,
-                        routerRunning = routerRunning,
-                        routerAnswer = routerAnswer,
-                        routerEngineLabel = routerEngineLabel,
-                        routerAttempts = routerAttempts,
-                        hasLocalModel = hasLocalModel,
-                        onSaveKey = { provider, rawKey, model ->
-                            runCatching {
-                                if (rawKey.isNotBlank()) vault.saveProviderKey(provider, rawKey)
-                                vault.setProviderModel(provider, model)
-                            }.onSuccess {
-                                vaultState = vault.loadSnapshot()
-                                testFeedback = "${provider.displayName} guardado cifrado en Keystore."
-                            }.onFailure { testFeedback = NetworkShield.scrubSensitiveTokens(it.message ?: "No se pudo guardar.") }
-                        },
-                        onRemoveKey = { provider ->
-                            vault.removeProviderKey(provider)
-                            router.clearCooldown(provider)
-                            vaultState = vault.loadSnapshot()
-                            cooldowns = router.cooldownSnapshot()
-                            testFeedback = "Clave de ${provider.displayName} eliminada."
-                        },
-                        onToggleEnabled = { provider, enabled ->
-                            vault.setProviderEnabled(provider, enabled)
-                            vaultState = vault.loadSnapshot()
-                        },
-                        onPingProvider = { provider ->
-                            val key = vault.getProviderKey(provider) ?: return@TeleDriveCloudAiTab
-                            val model = vaultState.providerModels[provider] ?: provider.defaultModel
-                            testingProvider = provider
-                            testFeedback = null
-                            scope.launch {
-                                val res = router.testProvider(provider, key, model)
-                                testingProvider = null
-                                cooldowns = router.cooldownSnapshot()
-                                testFeedback = res.fold(
-                                    onSuccess = { "${provider.displayName} OK ($model): $it" },
-                                    onFailure = { "${provider.displayName}: ${NetworkShield.scrubSensitiveTokens(it.message.orEmpty())}" },
-                                )
-                            }
-                        },
-                        onClearCooldown = { provider ->
-                            router.clearCooldown(provider)
-                            cooldowns = router.cooldownSnapshot()
-                        },
-                        onRunFallbackPrompt = { prompt ->
-                            routerRunning = true
-                            routerAnswer = null
-                            routerEngineLabel = null
-                            routerAttempts = emptyList()
-                            scope.launch {
-                                val res = router.completeWithFallback(
-                                    providerOrder = vaultState.providerOrder,
-                                    keyLookup = { p -> vault.getProviderKey(p) },
-                                    enabledLookup = { p -> vaultState.providerEnabled[p] ?: true },
-                                    modelLookup = { p -> vaultState.providerModels[p] ?: p.defaultModel },
-                                    systemPrompt = "Responde de forma clara, breve y en español.",
-                                    messages = listOf(CloudChatMessage(role = "user", content = prompt)),
-                                    localFallback = if (hasLocalModel) { { sys, usr -> viewModel.runLocalAiForRouter(sys, usr) } } else null,
-                                )
-                                routerRunning = false
-                                cooldowns = router.cooldownSnapshot()
-                                res.onSuccess { out ->
-                                    routerAnswer = out.text
-                                    routerEngineLabel = out.engineLabel
-                                    routerAttempts = out.attemptsSummary
-                                }.onFailure { testFeedback = NetworkShield.scrubSensitiveTokens(it.message ?: "Sin respuesta.") }
-                            }
-                        },
-                    )
+                    TeleDriveSection.AI -> Unit
 
                     TeleDriveSection.SETTINGS -> TeleDriveSettingsTab(
                         vault = vaultState,

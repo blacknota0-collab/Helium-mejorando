@@ -87,7 +87,10 @@ import com.example.ui.screens.conceptmap.ConceptMapViewerOverlay
 import com.example.data.security.SafetyRiskLevel
 import com.example.data.security.WebSafetyGuard
 import com.example.ui.screens.files.FileManagerView
+import com.example.ui.screens.media.MediaGalleryScreen
+import com.example.ui.screens.media.NeriPlayerScreen
 import com.example.ui.screens.search.SafeSearchView
+import com.example.ui.screens.teledrive.CloudAiVaultScreen
 import com.example.ui.screens.teledrive.TeleDriveView
 import com.example.ui.screens.video.VideoStudioView
 import com.example.ui.theme.LocalChatColors
@@ -626,6 +629,20 @@ fun ToolOverlayHost(
             ToolOverlay.FileManager -> FileManagerView(
                 onBack = { viewModel.dismissOverlay() },
                 onOpenTeleDrive = { viewModel.openTeleDrive() },
+            )
+
+            ToolOverlay.NeriPlayer -> NeriPlayerScreen(
+                onBack = { viewModel.dismissOverlay() },
+            )
+
+            ToolOverlay.MediaGallery -> MediaGalleryScreen(
+                onBack = { viewModel.dismissOverlay() },
+            )
+
+            ToolOverlay.CloudAiVault -> CloudAiVaultScreen(
+                hasLocalModel = state.isModelPresent,
+                viewModel = viewModel,
+                onBack = { viewModel.dismissOverlay() },
             )
 
             is ToolOverlay.ModelStatus -> {

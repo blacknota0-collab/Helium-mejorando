@@ -214,8 +214,8 @@ internal fun TeleDriveDriveView(
     }
 
     val allMerged = remember(remoteItems, cachedAsExplorer, movedPaths) {
-        (remoteItems.map { it.copy(folderPath = movedPaths[it.id] ?: it.folderPath) } + cachedAsExplorer)
-            .distinctBy { "${it.chatId}_${it.fileName}_${it.sizeBytes}" }
+        val combined = remoteItems.map { it.copy(folderPath = movedPaths[it.id] ?: it.folderPath) } + cachedAsExplorer
+        com.example.data.teledrive.TeleDriveFileDedup.deduplicate(combined)
     }
 
     val allVirtualPaths = remember(virtualFolders, allMerged) {

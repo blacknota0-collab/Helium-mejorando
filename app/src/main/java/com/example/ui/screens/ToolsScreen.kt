@@ -37,6 +37,8 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.FormatListNumbered
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.ImageSearch
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Quiz
 import androidx.compose.material.icons.outlined.SmartDisplay
@@ -46,6 +48,7 @@ import androidx.compose.material.icons.outlined.Summarize
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.TravelExplore
+import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -72,7 +75,10 @@ import com.example.ui.viewmodel.ChatLocalViewModel
 import com.example.ui.viewmodel.DocPurpose
 import com.example.ui.viewmodel.MainUiState
 import com.example.ui.viewmodel.SourcePurpose
+import com.example.ui.viewmodel.openCloudAiVault
 import com.example.ui.viewmodel.openFileManager
+import com.example.ui.viewmodel.openMediaGallery
+import com.example.ui.viewmodel.openNeriPlayer
 import com.example.ui.viewmodel.openSafeSearch
 import com.example.ui.viewmodel.openTeleDrive
 import com.example.ui.viewmodel.openVideoStudio
@@ -235,6 +241,28 @@ fun ToolsScreen(
             )
             add(
                 BentoTool(
+                    "NeriPlayer",
+                    "Música local y TeleDrive",
+                    Icons.Outlined.MusicNote,
+                    badge = "Audio",
+                    badgeIsWarning = false,
+                ) {
+                    viewModel.openNeriPlayer()
+                },
+            )
+            add(
+                BentoTool(
+                    "Galería",
+                    "Fotos y videos · TeleDrive",
+                    Icons.Outlined.PhotoLibrary,
+                    badge = "Nuevo",
+                    badgeIsWarning = false,
+                ) {
+                    viewModel.openMediaGallery()
+                },
+            )
+            add(
+                BentoTool(
                     "Gestor de archivos",
                     "Local, nube y ZIP",
                     Icons.Outlined.FolderOpen,
@@ -247,12 +275,23 @@ fun ToolsScreen(
             add(
                 BentoTool(
                     "TeleDrive",
-                    "Nube cifrada · IA híbrida",
+                    "Nube cifrada sin duplicados",
                     Icons.Outlined.CloudDone,
                     badge = "Bóveda",
                     badgeIsWarning = false,
                 ) {
                     viewModel.openTeleDrive()
+                },
+            )
+            add(
+                BentoTool(
+                    "Claves IA Nube",
+                    "Agentes y Consejo IA",
+                    Icons.Outlined.VpnKey,
+                    badge = "Bóveda",
+                    badgeIsWarning = false,
+                ) {
+                    viewModel.openCloudAiVault()
                 },
             )
             add(

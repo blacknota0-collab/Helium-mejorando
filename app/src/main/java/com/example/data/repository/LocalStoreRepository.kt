@@ -420,6 +420,7 @@ class LocalStoreRepository(private val context: Context) {
     }
 
     fun loadContacts(): List<ContactItem> {
+        com.example.data.ai.cloud.CloudAiAgents.ensureSeeded(this)
         val agents = loadAgents()
         val pinnedSet = readJsonArray(fPinned).toStringList().toHashSet()
         val studySet = readJsonArray(fStudy).toStringList().toHashSet()
