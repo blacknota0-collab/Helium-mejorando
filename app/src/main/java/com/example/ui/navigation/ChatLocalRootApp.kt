@@ -40,7 +40,7 @@ import com.example.ui.screens.ContactsListScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.ToolOverlayHost
-import com.example.ui.screens.ToolsScreen
+import com.example.ui.screens.HubScreen
 import com.example.ui.theme.LocalChatColors
 import com.example.ui.viewmodel.ChatLocalViewModel
 import com.example.ui.viewmodel.MainTab
@@ -188,7 +188,7 @@ internal fun ChatLocalRootApp(
                                     onOpenArchived = { viewModel.openArchivedList(isGroup = true) },
                                     onOpenAgentGenerator = { showAgentGenerator = true },
                                 )
-                                MainTab.TOOLS -> ToolsScreen(
+                                MainTab.TOOLS -> HubScreen(
                                     state = state,
                                     viewModel = viewModel,
                                     onScanOcrCamera = onScanCamera,
