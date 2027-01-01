@@ -1,21 +1,31 @@
 package com.example.ui.screens.media
 
 import android.content.ComponentName
+import android.graphics.BitmapFactory
+import android.text.format.Formatter
 import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -39,13 +49,17 @@ import androidx.media3.session.SessionToken
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.example.data.files.GalleryOrganizer
+import com.example.data.files.GalleryStore
 import com.example.data.teledrive.ExplorerFileCategory
 import com.example.data.teledrive.ExplorerFileItem
 import com.example.data.teledrive.LocalAppFilesScanner
 import com.example.data.teledrive.TeleDriveFileOpener
 import com.example.service.AudioPlaybackService
 import java.io.File
+import java.text.DateFormat
+import java.util.Date
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -59,83 +73,27 @@ private fun rememberLocalMedia(category: ExplorerFileCategory, refresh: Boolean 
     }
 }
 
-/** Galería de fotos, videos y música de los archivos privados de la app. */
-@kotlin.OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun AppGalleryDialog(onDismiss: () -> Unit) {
-    var tab by remember { mutableStateOf(ExplorerFileCategory.PHOTO) }
-    var open by remember { mutableStateOf<ExplorerFileItem?>(null) }
-    val media by rememberLocalMedia(tab, open == null)
-    val tabs = listOf(ExplorerFileCategory.PHOTO, ExplorerFileCategory.VIDEO, ExplorerFileCategory.AUDIO)
-
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.systemBarsPadding()) {
-                TopAppBar(
-                    title = { Text("Galería") },
-                    navigationIcon = {
-                        IconButton(onDismiss) { Icon(Icons.Outlined.Close, "Cerrar") }
-                    },
-                )
-                TabRow(selectedTabIndex = tabs.indexOf(tab)) {
-                    tabs.forEach { t -> Tab(t == tab, { tab = t }, text = { Text(t.label) }) }
-                }
-                val list = media
-                if (list == null || list.isEmpty()) {
-                    Box(Modifier.fillMaxSize(), Alignment.Center) {
-                        if (list == null) CircularProgressIndicator() else Text("Sin archivos descargados")
-                    }
-                } else {
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(110.dp),
-                        contentPadding = PaddingValues(8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        items(list, key = { it.localPath }) { item ->
-                            Column(Modifier.clickable { open = item }) {
-                                Box(
-                                    Modifier.fillMaxWidth().aspectRatio(1f)
-                                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                                    Alignment.Center,
-                                ) {
-                                    if (tab == ExplorerFileCategory.PHOTO) {
-                                        AsyncImage(
-                                            File(item.localPath), item.fileName,
-                                            Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
-                                        )
-                                    } else {
-                                        Icon(
-                                            if (tab == ExplorerFileCategory.VIDEO) Icons.Outlined.PlayCircle
-                                            else Icons.Outlined.MusicNote,
-                                            null,
-                                        )
-                                    }
-                                }
-                                Text(
-                                    item.fileName, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.labelSmall,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    open?.let { MediaViewerDialog(it) { open = null } }
-}
-
 /** Visor nativo: fotos deslizables; audio y video con lista anterior/siguiente. */
 @Composable
-fun MediaViewerDialog(item: ExplorerFileItem, onDismiss: () -> Unit) {
+fun MediaViewerDialog(
+    item: ExplorerFileItem,
+    onDismiss: () -> Unit,
+    playlist: List<ExplorerFileItem>? = null,
+    isFavorite: ((String) -> Boolean)? = null,
+    onFavorite: ((String) -> Unit)? = null,
+    onTrash: ((String) -> Unit)? = null,
+) {
     val context = LocalContext.current
     val scanned by rememberLocalMedia(item.category)
     var toDelete by remember { mutableStateOf<ExplorerFileItem?>(null) }
     var toEdit by remember { mutableStateOf<ExplorerFileItem?>(null) }
+    var info by remember { mutableStateOf<ExplorerFileItem?>(null) }
+    var slideshow by remember { mutableStateOf(false) }
+    val seconds = remember { GalleryStore(context).settings().slideshowSeconds }
+    val confirmDelete = remember { GalleryStore(context).settings().confirmDelete }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black).systemBarsPadding()) {
-            val found = scanned ?: return@Box
+            val found = playlist ?: scanned ?: return@Box
             val list = if (found.any { it.localPath == item.localPath }) found else listOf(item) + found
             val start = list.indexOfFirst { it.localPath == item.localPath }.coerceAtLeast(0)
             var current by remember(list) { mutableIntStateOf(start) }
@@ -147,6 +105,37 @@ fun MediaViewerDialog(item: ExplorerFileItem, onDismiss: () -> Unit) {
                         list[current].fileName, Modifier.weight(1f), color = Color.White,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
+                    if (onFavorite != null) {
+                        val favorite = isFavorite?.invoke(list[current].localPath) == true
+                        IconButton({ onFavorite(list[current].localPath) }) {
+                            Icon(
+                                if (favorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                                "Favorito", tint = Color.White,
+                            )
+                        }
+                    }
+                    IconButton({ info = list[current] }) {
+                        Icon(Icons.Outlined.Info, "Detalles", tint = Color.White)
+                    }
+                }
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    if (item.category == ExplorerFileCategory.PHOTO) {
+                        val pager = rememberPagerState(initialPage = start) { list.size }
+                        LaunchedEffect(pager.currentPage) { current = pager.currentPage }
+                        LaunchedEffect(slideshow, pager.settledPage) {
+                            if (slideshow && list.size > 1) {
+                                delay(seconds * 1000L)
+                                pager.animateScrollToPage((pager.settledPage + 1) % list.size)
+                            }
+                        }
+                        HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
+                            ZoomablePhoto(list[page], active = pager.settledPage == page)
+                        }
+                    } else {
+                        NativePlayer(list, start, item.category == ExplorerFileCategory.AUDIO) { current = it }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
                     IconButton({
                         TeleDriveFileOpener.share(context, list[current]).onFailure {
                             Toast.makeText(context, "No se pudo compartir", Toast.LENGTH_SHORT).show()
@@ -155,24 +144,44 @@ fun MediaViewerDialog(item: ExplorerFileItem, onDismiss: () -> Unit) {
                     IconButton({ toEdit = list[current] }) {
                         Icon(Icons.Outlined.Edit, "Renombrar o mover", tint = Color.White)
                     }
-                    IconButton({ toDelete = list[current] }) {
-                        Icon(Icons.Outlined.Delete, "Borrar", tint = Color.White)
+                    if (item.category == ExplorerFileCategory.PHOTO) {
+                        IconButton({ slideshow = !slideshow }) {
+                            Icon(
+                                if (slideshow) Icons.Outlined.Pause else Icons.Outlined.Slideshow,
+                                "Diapositivas", tint = Color.White,
+                            )
+                        }
                     }
-                }
-                if (item.category == ExplorerFileCategory.PHOTO) {
-                    val pager = rememberPagerState(initialPage = start) { list.size }
-                    LaunchedEffect(pager.currentPage) { current = pager.currentPage }
-                    HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
-                        AsyncImage(
-                            File(list[page].localPath), list[page].fileName,
-                            Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
-                        )
-                    }
-                } else {
-                    NativePlayer(list, start, item.category == ExplorerFileCategory.AUDIO) { current = it }
+                    IconButton({
+                        val file = list[current]
+                        if (onTrash != null && !confirmDelete) {
+                            onTrash(file.localPath)
+                            onDismiss()
+                        } else {
+                            toDelete = file
+                        }
+                    }) { Icon(Icons.Outlined.Delete, "Borrar", tint = Color.White) }
                 }
             }
         }
+    }
+    info?.let { file ->
+        val size = remember(file) {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            if (file.category == ExplorerFileCategory.PHOTO) BitmapFactory.decodeFile(file.localPath, bounds)
+            if (bounds.outWidth > 0) "\n${bounds.outWidth} × ${bounds.outHeight} px" else ""
+        }
+        AlertDialog(
+            onDismissRequest = { info = null },
+            title = { Text("Detalles") },
+            text = {
+                Text(
+                    "${file.fileName}\n${DateFormat.getDateTimeInstance().format(Date(file.dateMs))}" +
+                        "\n${Formatter.formatFileSize(context, file.sizeBytes)}$size\n${file.originLabel}",
+                )
+            },
+            confirmButton = { TextButton({ info = null }) { Text("Cerrar") } },
+        )
     }
     toEdit?.let { file ->
         var name by remember(file) { mutableStateOf(file.fileName) }
@@ -200,18 +209,62 @@ fun MediaViewerDialog(item: ExplorerFileItem, onDismiss: () -> Unit) {
     toDelete?.let { file ->
         AlertDialog(
             onDismissRequest = { toDelete = null },
-            title = { Text("¿Borrar del teléfono?") },
+            title = { Text(if (onTrash != null) "¿Enviar a la papelera?" else "¿Borrar del teléfono?") },
             text = { Text(file.fileName) },
             confirmButton = {
                 TextButton({
                     toDelete = null
-                    if (File(file.localPath).delete()) onDismiss()
+                    if (onTrash != null) {
+                        onTrash(file.localPath)
+                        onDismiss()
+                    } else if (File(file.localPath).delete()) onDismiss()
                     else Toast.makeText(context, "No se pudo borrar", Toast.LENGTH_SHORT).show()
                 }) { Text("Borrar") }
             },
             dismissButton = { TextButton({ toDelete = null }) { Text("Cancelar") } },
         )
     }
+}
+
+/** Foto con zoom por pellizco y doble toque; sin zoom, el dedo sigue pasando de foto. */
+@Composable
+private fun ZoomablePhoto(item: ExplorerFileItem, active: Boolean) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    LaunchedEffect(active) {
+        if (!active) {
+            scale = 1f
+            offset = Offset.Zero
+        }
+    }
+    AsyncImage(
+        File(item.localPath), item.fileName,
+        Modifier.fillMaxSize()
+            .pointerInput(Unit) {
+                detectTapGestures(onDoubleTap = {
+                    scale = if (scale > 1f) 1f else 2.5f
+                    offset = Offset.Zero
+                })
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        if (scale > 1f || event.changes.count { it.pressed } >= 2) {
+                            scale = (scale * event.calculateZoom()).coerceIn(1f, 5f)
+                            val maxX = size.width * (scale - 1f) / 2f
+                            val maxY = size.height * (scale - 1f) / 2f
+                            val moved = offset + event.calculatePan()
+                            offset = Offset(moved.x.coerceIn(-maxX, maxX), moved.y.coerceIn(-maxY, maxY))
+                            event.changes.forEach { if (it.positionChanged()) it.consume() }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            }
+            .graphicsLayer(scaleX = scale, scaleY = scale, translationX = offset.x, translationY = offset.y),
+        contentScale = ContentScale.Fit,
+    )
 }
 
 @OptIn(UnstableApi::class)
