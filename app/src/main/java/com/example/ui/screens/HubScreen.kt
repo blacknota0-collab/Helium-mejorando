@@ -95,7 +95,7 @@ import com.example.ui.viewmodel.openTeleDrive
 import com.example.ui.viewmodel.openVideoStudio
 import com.example.ui.viewmodel.updateSettings
 
-private data class BentoTool(
+private data class HubTool(
     val title: String,
     val subtitle: String,
     val icon: ImageVector,
@@ -108,7 +108,7 @@ private data class HubModule(
     val title: String,
     val subtitle: String,
     val icon: ImageVector,
-    val tools: List<BentoTool>,
+    val tools: List<HubTool>,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -126,7 +126,7 @@ fun HubScreen(
     var openModule by rememberSaveable { mutableStateOf<String?>(null) }
 
     // Las 3 listas de herramientas se construyen dentro de `remember(...)` con keys
-    // precisas: antes se recreaban ~22 objetos BentoTool + 22 lambdas en CADA
+    // precisas: antes se recreaban ~22 objetos HubTool + 22 lambdas en CADA
     // recomposición de la pantalla (ej: al cambiar cualquier campo de MainUiState).
     //
     // `studyTools` depende de `mistakesCount` y `usageStats.savedQuizzes`.
@@ -136,13 +136,13 @@ fun HubScreen(
         state.usageStats.savedQuizzes,
     ) {
         listOf(
-            BentoTool("Entrenador", "Práctica con casos reales", Icons.Outlined.FitnessCenter) {
+            HubTool("Entrenador", "Práctica con casos reales", Icons.Outlined.FitnessCenter) {
                 viewModel.openDocPicker("Entrenar con documento", DocPurpose.TRAINER)
             },
-            BentoTool("Hora pico", "20 s por decisión", Icons.Outlined.Timer) {
+            HubTool("Hora pico", "20 s por decisión", Icons.Outlined.Timer) {
                 viewModel.openDocPicker("Hora pico con", DocPurpose.RUSH_HOUR)
             },
-            BentoTool(
+            HubTool(
                 "Cuestionario",
                 "Repasa tus apuntes",
                 Icons.Outlined.Quiz,
@@ -151,21 +151,21 @@ fun HubScreen(
             ) {
                 viewModel.openSourcePicker("Cuestionario de…", SourcePurpose.QUIZ)
             },
-            BentoTool(
+            HubTool(
                 "Tarjetas 3D",
                 "Repetición espaciada",
                 Icons.Outlined.Style,
             ) {
                 viewModel.startFlashcards()
             },
-            BentoTool(
+            HubTool(
                 "Guardados",
                 "${state.usageStats.savedQuizzes} cuestionarios",
                 Icons.AutoMirrored.Outlined.FactCheck,
             ) {
                 viewModel.openSavedQuizzes()
             },
-            BentoTool("Mis errores", "Repasar falladas", Icons.AutoMirrored.Outlined.HelpOutline) {
+            HubTool("Mis errores", "Repasar falladas", Icons.AutoMirrored.Outlined.HelpOutline) {
                 viewModel.startMistakesReview()
             },
         )
@@ -174,28 +174,28 @@ fun HubScreen(
     // `docTools` no depende de ningún campo del estado: se construye una sola vez.
     val docTools = remember(viewModel, onScanOcrCamera, onScanOcrGallery) {
         listOf(
-            BentoTool("Preguntar", "Q&A con citas", Icons.Outlined.Description) {
+            HubTool("Preguntar", "Q&A con citas", Icons.Outlined.Description) {
                 viewModel.openSourcePicker("¿A qué texto preguntas?", SourcePurpose.DOC_QA)
             },
-            BentoTool("Escanear OCR", "Foto a texto", Icons.Outlined.DocumentScanner) {
+            HubTool("Escanear OCR", "Foto a texto", Icons.Outlined.DocumentScanner) {
                 onScanOcrCamera()
             },
-            BentoTool("OCR galería", "Leer una imagen", Icons.Outlined.ImageSearch) {
+            HubTool("OCR galería", "Leer una imagen", Icons.Outlined.ImageSearch) {
                 onScanOcrGallery()
             },
-            BentoTool("Mapa conceptual", "Visual e interactivo", Icons.Outlined.Hub) {
+            HubTool("Mapa conceptual", "Visual e interactivo", Icons.Outlined.Hub) {
                 viewModel.openSourcePicker("Mapa conceptual de…", SourcePurpose.MIND_MAP)
             },
-            BentoTool("Resumir", "Puntos clave", Icons.Outlined.Summarize) {
+            HubTool("Resumir", "Puntos clave", Icons.Outlined.Summarize) {
                 viewModel.openDocPicker("Resumir documento", DocPurpose.SUMMARY)
             },
-            BentoTool("Comparar dos", "Diferencias clave", Icons.AutoMirrored.Outlined.CompareArrows) {
+            HubTool("Comparar dos", "Diferencias clave", Icons.AutoMirrored.Outlined.CompareArrows) {
                 viewModel.openDocPicker("Primer documento", DocPurpose.COMPARE_FIRST)
             },
-            BentoTool("Procedimiento", "Pasos numerados", Icons.Outlined.FormatListNumbered) {
+            HubTool("Procedimiento", "Pasos numerados", Icons.Outlined.FormatListNumbered) {
                 viewModel.openDocPicker("Ficha de procedimiento", DocPurpose.PROCEDURE)
             },
-            BentoTool("Tareas", "Historial y progreso", Icons.Outlined.TaskAlt) {
+            HubTool("Tareas", "Historial y progreso", Icons.Outlined.TaskAlt) {
                 viewModel.openTasksList()
             },
         )
@@ -213,7 +213,7 @@ fun HubScreen(
     ) {
         buildList {
             add(
-                BentoTool(
+                HubTool(
                     "Notas rápidas",
                     "${state.usageStats.totalNotes} con #etiquetas",
                     Icons.AutoMirrored.Outlined.StickyNote2,
@@ -222,12 +222,12 @@ fun HubScreen(
                 },
             )
             add(
-                BentoTool("Historias", "Juego interactivo", Icons.Outlined.AutoStories) {
+                HubTool("Historias", "Juego interactivo", Icons.Outlined.AutoStories) {
                     viewModel.openStories()
                 },
             )
             add(
-                BentoTool(
+                HubTool(
                     "Estudio Imagen",
                     if (state.imageStudio.models.isEmpty()) "QNN · Offline" else "${state.imageStudio.models.size} modelos",
                     Icons.Outlined.Brush,
@@ -238,7 +238,7 @@ fun HubScreen(
                 },
             )
             add(
-                BentoTool(
+                HubTool(
                     "Video Local",
                     "HTTPS · Sin anuncios",
                     Icons.Outlined.SmartDisplay,
@@ -249,7 +249,7 @@ fun HubScreen(
                 },
             )
             add(
-                BentoTool(
+                HubTool(
                     "Buscador Seguro",
                     "Web limpia · Sin JS",
                     Icons.Outlined.TravelExplore,
@@ -260,7 +260,7 @@ fun HubScreen(
                 },
             )
             add(
-                BentoTool(
+                HubTool(
                     "NeriPlayer",
                     "Música local y TeleDrive",
                     Icons.Outlined.MusicNote,
@@ -271,7 +271,7 @@ fun HubScreen(
                 },
             )
             add(
-                BentoTool(
+                HubTool(
                     "Galería",
                     "Fotos y videos · TeleDrive",
                     Icons.Outlined.PhotoLibrary,
@@ -282,7 +282,7 @@ fun HubScreen(
                 },
             )
             add(
-                BentoTool(
+                HubTool(
                     "Gestor de archivos",
                     "Local, nube y ZIP",
                     Icons.Outlined.FolderOpen,
@@ -293,7 +293,7 @@ fun HubScreen(
                 },
             )
             add(
-                BentoTool(
+                HubTool(
                     "TeleDrive",
                     "Nube cifrada sin duplicados",
                     Icons.Outlined.CloudDone,
@@ -304,7 +304,7 @@ fun HubScreen(
                 },
             )
             add(
-                BentoTool(
+                HubTool(
                     "Claves IA Nube",
                     "Agentes y Consejo IA",
                     Icons.Outlined.VpnKey,
@@ -315,13 +315,13 @@ fun HubScreen(
                 },
             )
             add(
-                BentoTool("Prompt Studio", "Mejorar prompts", Icons.Outlined.AutoFixHigh) {
+                HubTool("Prompt Studio", "Mejorar prompts", Icons.Outlined.AutoFixHigh) {
                     viewModel.openPromptStudio()
                 },
             )
             if (onOpenAgentGenerator != null) {
                 add(
-                    BentoTool(
+                    HubTool(
                         "Crear agentes",
                         "10 aleatorios o por idea",
                         Icons.Outlined.AutoAwesome,
@@ -331,7 +331,7 @@ fun HubScreen(
                 )
             }
             add(
-                BentoTool(
+                HubTool(
                     "Velocidad y RAM",
                     if (state.isModelLoaded) "Cargado en RAM" else "Diagnóstico",
                     Icons.Outlined.Speed,
@@ -340,12 +340,12 @@ fun HubScreen(
                 },
             )
             add(
-                BentoTool("Limpiar espacio", "Temporales y caché", Icons.Outlined.CleaningServices) {
+                HubTool("Limpiar espacio", "Temporales y caché", Icons.Outlined.CleaningServices) {
                     viewModel.openStorageCleaner()
                 },
             )
             add(
-                BentoTool(
+                HubTool(
                     "Ahorro auto",
                     if (state.settings.autoPowerSaver) "Activado" else "Apagado",
                     Icons.Outlined.BatterySaver,
@@ -424,7 +424,7 @@ fun HubScreen(
         }
 
         state.pendingSessions.forEach { session ->
-            HubRow(BentoTool(session.label, "Continuar donde lo dejaste", Icons.Outlined.PlayArrow) {
+            HubRow(HubTool(session.label, "Continuar donde lo dejaste", Icons.Outlined.PlayArrow) {
                 viewModel.resumePendingSession(session.type)
             }, ::tap)
         }
@@ -438,7 +438,7 @@ fun HubScreen(
         modules.forEach { module ->
             val badge = if (module.title.startsWith("Estudio") && state.mistakesCount > 0) "${state.mistakesCount} err." else null
             HubRow(
-                BentoTool(module.title, module.subtitle, module.icon, badge, badge != null) { openModule = module.title },
+                HubTool(module.title, module.subtitle, module.icon, badge, badge != null) { openModule = module.title },
                 ::tap,
             )
         }
@@ -462,7 +462,7 @@ fun HubScreen(
 }
 
 @Composable
-private fun HubRow(tool: BentoTool, tap: (() -> Unit) -> Unit) {
+private fun HubRow(tool: HubTool, tap: (() -> Unit) -> Unit) {
     val extra = LocalChatColors.current
     val shape = RoundedCornerShape(18.dp)
     Surface(
