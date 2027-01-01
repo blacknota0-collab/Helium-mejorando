@@ -14,8 +14,8 @@ android {
     applicationId = "com.aistudio.chatlocal.uzlfvu"
     minSdk = 29
     targetSdk = 37
-    versionCode = 88
-    versionName = "8.15"
+    versionCode = 89
+    versionName = "8.16"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     ndk { abiFilters += "arm64-v8a" }
@@ -165,6 +165,7 @@ dependencies {
   implementation(libs.androidx.media3.exoplayer.hls)
   implementation(libs.androidx.media3.exoplayer.dash)
   implementation(libs.androidx.media3.ui)
+  implementation(libs.androidx.media3.session)
   implementation(libs.jsoup)
 
   // Verified official TDLib AAR (downloaded & SHA-256 verified by GitHub Actions from Release tdlib-arm64)

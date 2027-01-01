@@ -1,5 +1,6 @@
 package com.example.ui.screens.media
 
+import android.content.ComponentName
 import android.widget.Toast
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
@@ -23,18 +24,25 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.example.data.teledrive.ExplorerFileCategory
 import com.example.data.teledrive.ExplorerFileItem
 import com.example.data.teledrive.LocalAppFilesScanner
 import com.example.data.teledrive.TeleDriveFileOpener
+import com.example.service.AudioPlaybackService
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -183,30 +191,66 @@ fun MediaViewerDialog(item: ExplorerFileItem, onDismiss: () -> Unit) {
 private fun NativePlayer(list: List<ExplorerFileItem>, start: Int, audio: Boolean, onIndex: (Int) -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
-    val player = remember(list) {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItems(list.map { MediaItem.fromUri(android.net.Uri.fromFile(File(it.localPath))) }, start, 0L)
-            prepare()
-            playWhenReady = true
+    var player by remember(list) { mutableStateOf<Player?>(null) }
+
+    // Audio: controla el servicio en segundo plano. Video: reproductor propio.
+    DisposableEffect(list) {
+        val items = list.map {
+            val uri = android.net.Uri.fromFile(File(it.localPath))
+            MediaItem.Builder()
+                .setMediaId(it.localPath)
+                .setUri(uri)
+                .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
+                .setMediaMetadata(MediaMetadata.Builder().setTitle(it.fileName).build())
+                .build()
         }
+        fun Player.load() {
+            if (currentMediaItem?.mediaId != list[start].localPath) {
+                setMediaItems(items, start, 0L)
+                prepare()
+            }
+            onIndex(currentMediaItemIndex)
+            play()
+        }
+        var release: () -> Unit = {}
+        if (audio) {
+            val token = SessionToken(context, ComponentName(context, AudioPlaybackService::class.java))
+            val future = MediaController.Builder(context, token).buildAsync()
+            future.addListener({
+                if (!future.isCancelled) {
+                    runCatching { future.get() }.onSuccess { it.load(); player = it }
+                }
+            }, ContextCompat.getMainExecutor(context))
+            release = { MediaController.releaseFuture(future) }
+        } else {
+            val attributes = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).build()
+            val local = ExoPlayer.Builder(context).setAudioAttributes(attributes, true).build()
+            local.load()
+            player = local
+            release = { local.release() }
+        }
+        onDispose { release() }
     }
+
     DisposableEffect(player, owner) {
+        val current = player
         val listener = object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                onIndex(player.currentMediaItemIndex)
+                val index = list.indexOfFirst { it.localPath == mediaItem?.mediaId }
+                if (index >= 0) onIndex(index)
             }
         }
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) player.pause()
+            if (event == Lifecycle.Event.ON_STOP && !audio) current?.pause()
         }
-        player.addListener(listener)
+        current?.addListener(listener)
         owner.lifecycle.addObserver(observer)
         onDispose {
             owner.lifecycle.removeObserver(observer)
-            player.removeListener(listener)
-            player.release()
+            current?.removeListener(listener)
         }
     }
+
     AndroidView(
         factory = {
             PlayerView(it).apply {
