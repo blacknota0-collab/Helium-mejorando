@@ -3641,9 +3641,13 @@ class ChatLocalViewModel(app: Application) : AndroidViewModel(app) {
 
 
 
+    internal var returnToSpace = false
+
     fun dismissOverlay() {
 
         val current = _uiState.value.toolOverlay
+        val next = if (returnToSpace && current != ToolOverlay.UnifiedSpace) ToolOverlay.UnifiedSpace else null
+        returnToSpace = false
 
         if (current == ToolOverlay.ImageStudio && !_uiState.value.imageStudio.isGenerating) {
 
@@ -3655,7 +3659,7 @@ class ChatLocalViewModel(app: Application) : AndroidViewModel(app) {
 
             it.copy(
 
-                toolOverlay = null,
+                toolOverlay = next,
 
                 imageStudio = it.imageStudio.copy(runtime = imageEngine.getRuntimeStatus()),
 

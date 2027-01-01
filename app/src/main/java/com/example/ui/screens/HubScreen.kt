@@ -92,6 +92,7 @@ import com.example.ui.viewmodel.openMediaGallery
 import com.example.ui.viewmodel.openNeriPlayer
 import com.example.ui.viewmodel.openSafeSearch
 import com.example.ui.viewmodel.openTeleDrive
+import com.example.ui.viewmodel.openUnifiedSpace
 import com.example.ui.viewmodel.openVideoStudio
 import com.example.ui.viewmodel.updateSettings
 
@@ -432,7 +433,7 @@ fun HubScreen(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             QuickAccess("OCR", "Cámara", Icons.Outlined.DocumentScanner, Modifier.weight(1f)) { tap(onScanOcrCamera) }
             QuickAccess("TeleDrive", "Nube", Icons.Outlined.CloudDone, Modifier.weight(1f)) { tap { viewModel.openTeleDrive() } }
-            QuickAccess("Archivos", "Local", Icons.Outlined.FolderOpen, Modifier.weight(1f)) { tap { viewModel.openFileManager() } }
+            QuickAccess("Espacio", "Todo junto", Icons.Outlined.FolderOpen, Modifier.weight(1f)) { tap { viewModel.openUnifiedSpace() } }
         }
 
         modules.forEach { module ->

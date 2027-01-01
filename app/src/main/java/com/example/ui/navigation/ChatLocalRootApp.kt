@@ -10,6 +10,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -41,7 +43,9 @@ import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.ToolOverlayHost
 import com.example.ui.screens.HubScreen
+import com.example.ui.components.NeriMiniPlayer
 import com.example.ui.theme.LocalChatColors
+import com.example.ui.viewmodel.openNeriPlayer
 import com.example.ui.viewmodel.ChatLocalViewModel
 import com.example.ui.viewmodel.MainTab
 import com.example.ui.viewmodel.MainUiState
@@ -133,11 +137,19 @@ internal fun ChatLocalRootApp(
                     }
                 },
                 bottomBar = {
-                    if (!isWide) {
-                        MainBottomBar(
-                            activeTab = state.activeTab,
-                            onSelectTab = { viewModel.selectTab(it) },
-                        )
+                    Column {
+                        if (state.toolOverlay == null) {
+                            NeriMiniPlayer(
+                                onOpen = { viewModel.openNeriPlayer() },
+                                modifier = if (isWide) Modifier.navigationBarsPadding() else Modifier,
+                            )
+                        }
+                        if (!isWide) {
+                            MainBottomBar(
+                                activeTab = state.activeTab,
+                                onSelectTab = { viewModel.selectTab(it) },
+                            )
+                        }
                     }
                 },
             ) { innerPadding ->

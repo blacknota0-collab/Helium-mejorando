@@ -64,6 +64,7 @@ import com.example.ui.theme.LocalChatColors
 import com.example.ui.viewmodel.ChatLocalViewModel
 import com.example.ui.viewmodel.MainUiState
 import com.example.ui.viewmodel.renameDocument
+import com.example.ui.viewmodel.openUnifiedSpace
 
 private const val MAX_DOC_NAME_CHARS = 200
 private const val MAX_SKILL_GUIDE_CHARS = 600
@@ -116,6 +117,18 @@ fun LibraryScreen(
                     color = extra.mutedText,
                 )
             }
+        }
+
+        item {
+            ListItem(
+                headlineContent = { Text("Espacio") },
+                supportingContent = { Text("Archivos, nube, fotos y música") },
+                leadingContent = { Icon(Icons.Outlined.Folder, null, tint = extra.accent) },
+                modifier = Modifier
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable { viewModel.openUnifiedSpace() },
+            )
         }
 
         item {

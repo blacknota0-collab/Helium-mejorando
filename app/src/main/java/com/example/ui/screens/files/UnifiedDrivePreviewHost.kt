@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -241,6 +242,7 @@ fun UnifiedVideoPlayerDialog(
     val context = LocalContext.current
     val player = remember(file.absolutePath) {
         ExoPlayer.Builder(context).build().apply {
+            setAudioAttributes(AudioAttributes.DEFAULT, true)
             setMediaItem(MediaItem.fromUri(file.toURI().toString()))
             prepare()
             playWhenReady = true
@@ -309,6 +311,7 @@ fun UnifiedAudioPlayerDialog(
     val context = LocalContext.current
     val player = remember(file.absolutePath) {
         ExoPlayer.Builder(context).build().apply {
+            setAudioAttributes(AudioAttributes.DEFAULT, true)
             setMediaItem(MediaItem.fromUri(file.toURI().toString()))
             prepare()
         }

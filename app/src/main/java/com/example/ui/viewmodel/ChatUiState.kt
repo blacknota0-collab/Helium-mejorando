@@ -99,6 +99,7 @@ sealed interface ToolOverlay {
     data object NeriPlayer : ToolOverlay
     data object MediaGallery : ToolOverlay
     data object CloudAiVault : ToolOverlay
+    data object UnifiedSpace : ToolOverlay
     data class LocalFileChat(
         val fileName: String? = null,
         val content: String? = null,

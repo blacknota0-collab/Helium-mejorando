@@ -1,6 +1,5 @@
 package com.example.ui.screens.media
 
-import android.media.audiofx.Equalizer
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -78,7 +77,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
 import com.example.data.files.FileManagerEngine
 import com.example.data.teledrive.ExplorerFileCategory
 import com.example.data.teledrive.ExplorerFileItem
@@ -125,15 +123,16 @@ fun NeriPlayerScreen(onBack: () -> Unit) {
     var localTracks by remember { mutableStateOf<List<NeriTrack>>(emptyList()) }
     var downloadingTrackId by remember { mutableStateOf<String?>(null) }
 
-    var currentTrack by remember { mutableStateOf<NeriTrack?>(null) }
-    var isPlaying by remember { mutableStateOf(false) }
-    var positionMs by remember { mutableLongStateOf(0L) }
-    var durationMs by remember { mutableLongStateOf(0L) }
+    val player = remember { NeriPlayback.player(context) }
+    var currentTrack by NeriPlayback.track
+    var isPlaying by NeriPlayback.isPlaying
+    var positionMs by remember { mutableLongStateOf(player.currentPosition.coerceAtLeast(0L)) }
+    var durationMs by remember { mutableLongStateOf(player.duration.coerceAtLeast(0L)) }
     var shuffleEnabled by remember { mutableStateOf(false) }
     var repeatMode by remember { mutableStateOf(NeriRepeatMode.OFF) }
     var speed by remember { mutableStateOf(NeriPlayerPrefs.loadSpeed(context)) }
-    var sleepMinutesLeft by remember { mutableStateOf<Int?>(null) }
-    var lyrics by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
+    val sleepMinutesLeft by NeriPlayback.sleepMinutes
+    var lyrics by NeriPlayback.lyrics
 
     var showNowPlaying by remember { mutableStateOf(false) }
     var showEq by remember { mutableStateOf(false) }
@@ -145,46 +144,31 @@ fun NeriPlayerScreen(onBack: () -> Unit) {
 
     val eqBandLabels = remember { mutableStateListOf<String>() }
     val eqBandGains = remember { mutableStateListOf<Float>() }
-    var nativeEq by remember { mutableStateOf<Equalizer?>(null) }
-
-    val player = remember {
-        ExoPlayer.Builder(context).build().apply {
-            playbackParameters = PlaybackParameters(speed)
-        }
-    }
-
-    // Bind ExoPlayer lifecycle & listeners cleanly.
+        // El reproductor vive en NeriPlayback: aquí solo se refleja en la UI.
     DisposableEffect(player) {
-        val listener = object : Player.Listener {
-            override fun onIsPlayingChanged(playing: Boolean) {
-                isPlaying = playing
+        fun loadEqBands() {
+            val eq = NeriPlayback.equalizer() ?: return
+            runCatching {
+                eqBandLabels.clear()
+                eqBandGains.clear()
+                for (b in 0 until eq.numberOfBands) {
+                    val hz = eq.getCenterFreq(b.toShort()) / 1000
+                    eqBandLabels += if (hz >= 1000) "${hz / 1000}kHz" else "${hz}Hz"
+                    eqBandGains += eq.getBandLevel(b.toShort()) / 100f
+                }
             }
-
+        }
+        val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     durationMs = player.duration.coerceAtLeast(0L)
-                    if (nativeEq == null && player.audioSessionId != 0) {
-                        runCatching {
-                            val eq = Equalizer(0, player.audioSessionId).apply { enabled = true }
-                            nativeEq = eq
-                            eqBandLabels.clear()
-                            eqBandGains.clear()
-                            for (b in 0 until eq.numberOfBands) {
-                                val hz = eq.getCenterFreq(b.toShort()) / 1000
-                                eqBandLabels += if (hz >= 1000) "${hz / 1000}kHz" else "${hz}Hz"
-                                eqBandGains += eq.getBandLevel(b.toShort()) / 100f
-                            }
-                        }
-                    }
+                    if (eqBandLabels.isEmpty()) loadEqBands()
                 }
             }
         }
         player.addListener(listener)
-        onDispose {
-            runCatching { nativeEq?.release() }
-            player.removeListener(listener)
-            player.release()
-        }
+        if (player.playbackState == Player.STATE_READY) loadEqBands()
+        onDispose { player.removeListener(listener) }
     }
 
     // Poll playback position smoothly only while playing.
@@ -194,19 +178,6 @@ fun NeriPlayerScreen(onBack: () -> Unit) {
             durationMs = player.duration.coerceAtLeast(0L)
             delay(350L)
         }
-    }
-
-    // Sleep timer countdown.
-    LaunchedEffect(sleepMinutesLeft) {
-        val mins = sleepMinutesLeft ?: return@LaunchedEffect
-        if (mins <= 0) {
-            player.pause()
-            sleepMinutesLeft = null
-            Toast.makeText(context, "Reproducción detenida por temporizador.", Toast.LENGTH_SHORT).show()
-            return@LaunchedEffect
-        }
-        delay(60_000L)
-        sleepMinutesLeft = mins - 1
     }
 
     // Load local audio files safely from app-owned directories (zero broad permissions).
@@ -609,12 +580,12 @@ fun NeriPlayerScreen(onBack: () -> Unit) {
             gainsDb = eqBandGains,
             onChangeBand = { idx, db ->
                 eqBandGains[idx] = db
-                runCatching { nativeEq?.setBandLevel(idx.toShort(), (db * 100f).toInt().toShort()) }
+                runCatching { NeriPlayback.equalizer()?.setBandLevel(idx.toShort(), (db * 100f).toInt().toShort()) }
             },
             onReset = {
                 for (i in eqBandGains.indices) {
                     eqBandGains[i] = 0f
-                    runCatching { nativeEq?.setBandLevel(i.toShort(), 0) }
+                    runCatching { NeriPlayback.equalizer()?.setBandLevel(i.toShort(), 0) }
                 }
             },
             onDismiss = { showEq = false },
@@ -634,7 +605,7 @@ fun NeriPlayerScreen(onBack: () -> Unit) {
     }
 
     if (showSleep) {
-        NeriSleepTimerDialog(activeMinutes = sleepMinutesLeft, onPick = { sleepMinutesLeft = it }, onDismiss = { showSleep = false })
+        NeriSleepTimerDialog(activeMinutes = sleepMinutesLeft, onPick = { NeriPlayback.startSleepTimer(it) }, onDismiss = { showSleep = false })
     }
 
     if (showQueue) {

@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
@@ -394,6 +395,7 @@ private fun VideoFullPreviewDialog(
     val context = LocalContext.current
     val player = remember(item.localPath) {
         ExoPlayer.Builder(context).build().apply {
+            setAudioAttributes(AudioAttributes.DEFAULT, true)
             setMediaItem(MediaItem.fromUri(Uri.fromFile(File(item.localPath))))
             prepare()
             playWhenReady = true

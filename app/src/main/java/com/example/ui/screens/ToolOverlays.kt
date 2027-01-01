@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import com.example.ui.screens.media.NeriPlayback
 import androidx.compose.ui.Modifier
 import com.example.ui.screens.chat.ChatLocalScreen
 import com.example.ui.screens.conceptmap.ConceptMapViewerOverlay
@@ -62,6 +64,11 @@ fun ToolOverlayHost(
 ) {
     BackHandler(enabled = overlay !is ToolOverlay.Busy && overlay !is ToolOverlay.VideoStudio) {
         viewModel.dismissOverlay()
+    }
+
+    // El video tiene su propio audio: se pausa la música al entrar.
+    LaunchedEffect(overlay is ToolOverlay.VideoStudio) {
+        if (overlay is ToolOverlay.VideoStudio) NeriPlayback.pause()
     }
 
     val hostModifier = if (overlay is ToolOverlay.VideoStudio) {
@@ -170,6 +177,7 @@ fun ToolOverlayHost(
             ToolOverlay.MediaGallery -> MediaGalleryScreen(
                 onBack = { viewModel.dismissOverlay() },
             )
+            ToolOverlay.UnifiedSpace -> UnifiedSpaceScreen(state = state, viewModel = viewModel)
             ToolOverlay.CloudAiVault -> CloudAiVaultScreen(
                 hasLocalModel = state.isModelPresent,
                 viewModel = viewModel,
