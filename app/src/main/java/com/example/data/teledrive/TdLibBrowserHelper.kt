@@ -197,7 +197,9 @@ object LocalAppFilesScanner {
         )
 
         val result = mutableListOf<ExplorerFileItem>()
-        for ((dir, label) in roots) {
+        val albums = File(appCtx.filesDir, "albums").listFiles()?.filter { it.isDirectory }
+            ?.map { it to "Álbum · ${it.name}" }.orEmpty()
+        for ((dir, label) in roots + albums) {
             if (!dir.exists() || !dir.isDirectory) continue
             dir.listFiles()?.forEach { file ->
                 if (!file.isFile || file.length() <= 0L) return@forEach

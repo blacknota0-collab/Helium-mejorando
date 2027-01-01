@@ -38,6 +38,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
+import com.example.data.files.GalleryOrganizer
 import com.example.data.teledrive.ExplorerFileCategory
 import com.example.data.teledrive.ExplorerFileItem
 import com.example.data.teledrive.LocalAppFilesScanner
@@ -131,6 +132,7 @@ fun MediaViewerDialog(item: ExplorerFileItem, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scanned by rememberLocalMedia(item.category)
     var toDelete by remember { mutableStateOf<ExplorerFileItem?>(null) }
+    var toEdit by remember { mutableStateOf<ExplorerFileItem?>(null) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black).systemBarsPadding()) {
             val found = scanned ?: return@Box
@@ -150,6 +152,9 @@ fun MediaViewerDialog(item: ExplorerFileItem, onDismiss: () -> Unit) {
                             Toast.makeText(context, "No se pudo compartir", Toast.LENGTH_SHORT).show()
                         }
                     }) { Icon(Icons.Outlined.Share, "Compartir", tint = Color.White) }
+                    IconButton({ toEdit = list[current] }) {
+                        Icon(Icons.Outlined.Edit, "Renombrar o mover", tint = Color.White)
+                    }
                     IconButton({ toDelete = list[current] }) {
                         Icon(Icons.Outlined.Delete, "Borrar", tint = Color.White)
                     }
@@ -168,6 +173,29 @@ fun MediaViewerDialog(item: ExplorerFileItem, onDismiss: () -> Unit) {
                 }
             }
         }
+    }
+    toEdit?.let { file ->
+        var name by remember(file) { mutableStateOf(file.fileName) }
+        var album by remember(file) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { toEdit = null },
+            title = { Text("Renombrar o mover") },
+            text = {
+                Column {
+                    OutlinedTextField(name, { name = it }, label = { Text("Nombre") }, singleLine = true)
+                    OutlinedTextField(album, { album = it }, label = { Text("Álbum (opcional)") }, singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton({
+                    toEdit = null
+                    GalleryOrganizer.organize(context, file.localPath, name, album)
+                        .onSuccess { onDismiss() }
+                        .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
+                }, enabled = name.isNotBlank()) { Text("Guardar") }
+            },
+            dismissButton = { TextButton({ toEdit = null }) { Text("Cancelar") } },
+        )
     }
     toDelete?.let { file ->
         AlertDialog(
@@ -251,7 +279,8 @@ private fun NativePlayer(list: List<ExplorerFileItem>, start: Int, audio: Boolea
         }
     }
 
-    AndroidView(
+    val ready = player
+    if (audio && ready != null) NowPlaying(ready, list) else AndroidView(
         factory = {
             PlayerView(it).apply {
                 if (audio) {
