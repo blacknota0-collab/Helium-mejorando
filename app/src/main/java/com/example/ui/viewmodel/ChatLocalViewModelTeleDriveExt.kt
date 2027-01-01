@@ -18,6 +18,25 @@ fun ChatLocalViewModel.openFileManager() {
     }
 }
 
+/** Opens the Local File Chat (LiteRT-LM) overlay, optionally pre-attaching a text/code file. */
+fun ChatLocalViewModel.openLocalFileChat(
+    fileName: String? = null,
+    content: String? = null,
+    sourcePath: String? = null,
+    autoSend: Boolean = true,
+) {
+    _uiState.update { cur ->
+        cur.copy(
+            toolOverlay = ToolOverlay.LocalFileChat(
+                fileName = fileName,
+                content = content,
+                sourcePath = sourcePath,
+                autoSend = autoSend,
+            ),
+        )
+    }
+}
+
 /** Reuses the single in-RAM LocalInferenceEngine as the automatic offline fallback for AiFallbackRouter. */
 suspend fun ChatLocalViewModel.runLocalAiForRouter(
     systemPrompt: String,

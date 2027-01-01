@@ -167,6 +167,7 @@ dependencies {
   implementation(libs.androidx.media3.exoplayer.dash)
   implementation(libs.androidx.media3.ui)
   implementation(libs.jsoup)
+  implementation(libs.androidx.work.runtime.ktx)
 
   // Verified official TDLib AAR (downloaded & SHA-256 verified by GitHub Actions from Release tdlib-arm64)
   if (file("libs/tdlib.aar").exists()) {

@@ -103,10 +103,15 @@ import com.example.data.teledrive.ExplorerSource
 import com.example.data.teledrive.TdLibClientManager
 import com.example.data.teledrive.TeleDriveDatabase
 import com.example.data.teledrive.TeleDriveFileStager
+import com.example.HeliumApplication
+import com.example.data.teledrive.TeleDriveMimeCatalog
 import com.example.data.teledrive.TeleDriveSearchMatcher
 import com.example.data.teledrive.TeleDriveUploadJobEntity
 import com.example.data.teledrive.TeleDriveUploadStatus
+import com.example.data.teledrive.db.DriveEntity
+import com.example.data.teledrive.db.DriveSyncStatus
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -119,14 +124,20 @@ private val fmDocExts = setOf("pdf", "txt", "md", "doc", "docx", "xls", "xlsx", 
 fun FileManagerView(
     onBack: () -> Unit,
     onOpenTeleDrive: () -> Unit,
+    onOpenInNeriPlayer: (() -> Unit)? = null,
+    onSendTextToLocalAi: ((fileName: String, content: String, sourcePath: String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
     val dao = remember { TeleDriveDatabase.getInstance(context).teleDriveDao() }
+    val driveDao = remember(context) { (context.applicationContext as? HeliumApplication)?.driveDao }
     val cloudFolders by dao.observeFolders().collectAsState(initial = emptyList())
     val cloudRecent by dao.observeAllRecentCachedFiles(150).collectAsState(initial = emptyList())
+    val trashedDriveEntries by remember(driveDao) {
+        driveDao?.observeTrashed() ?: flowOf(emptyList())
+    }.collectAsState(initial = emptyList())
     val folderNames = remember(cloudFolders) { cloudFolders.associate { it.chatId to it.title } }
 
     var section by remember { mutableStateOf(FileSection.APP_STORAGE) }
@@ -140,6 +151,7 @@ fun FileManagerView(
 
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var activeQuickFilter by remember { mutableStateOf<DriveQuickFilter?>(null) }
     var sortField by remember { mutableStateOf(FmSortField.NAME) }
     var sortAsc by remember { mutableStateOf(true) }
     var isGrid by remember { mutableStateOf(false) }
@@ -157,6 +169,8 @@ fun FileManagerView(
     var compressTargets by remember { mutableStateOf<List<ManagedEntry>?>(null) }
     var deleteTargets by remember { mutableStateOf<List<ManagedEntry>?>(null) }
     var propertiesTarget by remember { mutableStateOf<ManagedEntry?>(null) }
+    var previewTarget by remember { mutableStateOf<ManagedEntry?>(null) }
+    var actionSheetTarget by remember { mutableStateOf<ManagedEntry?>(null) }
 
     var rawLocalEntries by remember { mutableStateOf<List<ManagedEntry>>(emptyList()) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
@@ -261,15 +275,35 @@ fun FileManagerView(
                         originLabel = if (bm.isCloud) "TeleDrive" else if (bm.isSaf) "Externo" else "Favorito",
                     )
                 }
+                FileSection.TRASH -> emptyList()
             }
         }
     }
 
-    val displayedEntries by remember(rawLocalEntries, cloudEntries, section, searchQuery, sortField, sortAsc) {
+    val trashEntries = remember(trashedDriveEntries) {
+        trashedDriveEntries.map { row ->
+            ManagedEntry(
+                id = row.id,
+                name = row.name,
+                path = row.localPath.orEmpty(),
+                parentPath = "",
+                isDirectory = row.isFolder,
+                sizeBytes = row.sizeBytes,
+                dateMs = row.updatedAtMs,
+                mimeType = row.mimeType,
+                isCloud = row.syncStatus == DriveSyncStatus.SYNCED,
+                isDownloaded = !row.localPath.isNullOrBlank() && File(row.localPath).exists(),
+                originLabel = "Papelera",
+            )
+        }
+    }
+
+    val displayedEntries by remember(rawLocalEntries, cloudEntries, trashEntries, section, searchQuery, sortField, sortAsc) {
         derivedStateOf {
             val base = when (section) {
                 FileSection.TELEDRIVE_CLOUD -> cloudEntries
                 FileSection.RECENT -> (rawLocalEntries + cloudEntries).sortedByDescending { it.dateMs }
+                FileSection.TRASH -> trashEntries
                 else -> rawLocalEntries
             }
             val filtered = if (searchQuery.isBlank()) base else base.filter { entry ->
@@ -374,8 +408,7 @@ fun FileManagerView(
                     }
             }
         } else {
-            FileManagerEngine.openEntryExternal(context, entry)
-                .onFailure { toast(it.message ?: "No hay app para abrir este archivo.") }
+            previewTarget = entry
         }
     }
 
@@ -586,58 +619,18 @@ fun FileManagerView(
                                 }
                             }
                         } else {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 4.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                IconButton(
-                                    onClick = { scope.launch { drawerState.open() } },
-                                    modifier = Modifier.testTag("fm_menu_button"),
-                                ) {
-                                    Icon(Icons.Outlined.Menu, contentDescription = "Abrir menú de almacenamiento")
-                                }
-                                Column(modifier = Modifier.weight(1f).padding(start = 4.dp)) {
-                                    Text(
-                                        text = if (section == FileSection.APP_STORAGE && currentDirPath.isBlank()) {
-                                            "Archivos"
-                                        } else if (section == FileSection.APP_STORAGE) {
-                                            File(currentDirPath).name
-                                        } else if (section == FileSection.EXTERNAL_SAF) {
-                                            activeSafMount?.displayName ?: "Externo"
-                                        } else {
-                                            section.label
-                                        },
-                                        style = MaterialTheme.typography.titleLarge,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = "$folderCount carpetas, $fileCount archivos",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                IconButton(
-                                    onClick = {
-                                        searchOpen = !searchOpen
-                                        if (!searchOpen) searchQuery = ""
-                                    },
-                                    modifier = Modifier.testTag("fm_search_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = if (searchOpen) Icons.Outlined.Close else Icons.Outlined.Search,
-                                        contentDescription = "Buscar archivos",
-                                    )
-                                }
-                                Box {
-                                    IconButton(
-                                        onClick = { sortMenuOpen = true },
-                                        modifier = Modifier.testTag("fm_sort_button"),
-                                    ) {
-                                        Icon(Icons.AutoMirrored.Outlined.Sort, contentDescription = "Ordenar y vista")
-                                    }
+                            DriveSearchTopBar(
+                                query = searchQuery,
+                                onQueryChange = {
+                                    searchQuery = it
+                                    searchOpen = it.isNotBlank()
+                                },
+                                isGrid = isGrid,
+                                placeholder = "Buscar en Drive",
+                                onOpenDrawer = { scope.launch { drawerState.open() } },
+                                onOpenSort = { sortMenuOpen = true },
+                                onToggleGrid = { isGrid = !isGrid },
+                                sortMenuContent = {
                                     FmSortMenu(
                                         expanded = sortMenuOpen,
                                         sortField = sortField,
@@ -648,108 +641,79 @@ fun FileManagerView(
                                         onToggleAscending = { sortAsc = !sortAsc },
                                         onToggleGrid = { isGrid = !isGrid },
                                     )
-                                }
-                                Box {
-                                    IconButton(
-                                        onClick = { topMenuOpen = true },
-                                        modifier = Modifier.testTag("fm_top_more_button"),
-                                    ) {
-                                        Icon(Icons.Outlined.MoreVert, contentDescription = "Más opciones")
+                                },
+                            )
+                            DriveFilterChipsRow(
+                                selectedFilter = activeQuickFilter,
+                                onSelectFilter = { filter ->
+                                    activeQuickFilter = if (activeQuickFilter == filter) null else filter
+                                    selectedIds = emptySet()
+                                    when (filter) {
+                                        DriveQuickFilter.RECENT -> section = FileSection.RECENT
+                                        DriveQuickFilter.STARRED -> section = FileSection.BOOKMARKS
+                                        DriveQuickFilter.OFFLINE -> {
+                                            section = FileSection.APP_STORAGE
+                                            currentDirPath = ""
+                                        }
+                                        DriveQuickFilter.DOCUMENTS -> section = FileSection.DOCUMENTS
+                                        DriveQuickFilter.PHOTOS -> section = FileSection.IMAGES
+                                        DriveQuickFilter.VIDEOS -> section = FileSection.VIDEOS
+                                        DriveQuickFilter.ARCHIVES -> section = FileSection.ARCHIVES
                                     }
-                                    FmTopOverflowMenu(
-                                        expanded = topMenuOpen,
-                                        canGoUp = canGoUp,
-                                        showHidden = showHidden,
-                                        isCurrentBookmarked = isCurrentBookmarked,
-                                        onDismiss = { topMenuOpen = false },
-                                        onGoUp = goUp,
-                                        onGoTo = { showGoToDialog = true },
-                                        onRefresh = {
-                                            refreshTick++
-                                            if (section == FileSection.TELEDRIVE_CLOUD) {
-                                                scope.launch {
-                                                    isSyncingCloud = true
-                                                    TdLibClientManager.shared.syncRecentCloudFiles(context, cloudFolders) {
-                                                        statusBanner = it
-                                                    }.onSuccess { count ->
-                                                        toast("Sincronizados $count archivo(s) de la nube.")
-                                                    }.onFailure { toast(it.message ?: "No se pudo sincronizar.") }
-                                                    isSyncingCloud = false
-                                                    statusBanner = null
-                                                }
-                                            }
-                                        },
-                                        onSelectAll = { selectedIds = displayedEntries.map { it.id }.toSet() },
-                                        onToggleShowHidden = {
-                                            showHidden = !showHidden
-                                            FileManagerEngine.saveShowHidden(context, showHidden)
-                                            refreshTick++
-                                        },
-                                        onShareCurrent = {
-                                            val files = displayedEntries.filter { !it.isDirectory && it.isDownloaded }
-                                            FileManagerEngine.shareEntries(context, files.take(20))
-                                                .onFailure { toast(it.message ?: "No hay archivos descargados para compartir.") }
-                                        },
-                                        onToggleBookmarkCurrent = {
-                                            val label = if (section == FileSection.APP_STORAGE && currentDirPath.isNotBlank()) {
-                                                File(currentDirPath).name
-                                            } else {
-                                                section.label
-                                            }
-                                            bookmarks = FileManagerEngine.toggleBookmark(
-                                                context,
-                                                FmBookmark(label = label, path = currentBookmarkKey, isCloud = section == FileSection.TELEDRIVE_CLOUD),
+                                },
+                            )
+                            if (section == FileSection.APP_STORAGE && currentDirPath.isBlank()) {
+                                val quickFolders = remember(context, showHidden, cloudFolders) {
+                                    buildList {
+                                        FileManagerEngine.listVirtualRoot(context, showHidden).take(4).forEach { dir ->
+                                            add(
+                                                DriveQuickFolderItem(
+                                                    id = dir.path,
+                                                    title = dir.name,
+                                                    subtitle = if (dir.childCount == 1) "1 elem." else "${dir.childCount} elem.",
+                                                ),
                                             )
-                                        },
-                                        onCreateShortcut = {
-                                            val sm = context.getSystemService(ShortcutManager::class.java)
-                                            if (sm != null && sm.isRequestPinShortcutSupported) {
-                                                val info = ShortcutInfo.Builder(context, "fm_archivos")
-                                                    .setShortLabel("Archivos")
-                                                    .setLongLabel("Gestor de archivos")
-                                                    .setIcon(Icon.createWithResource(context, R.mipmap.ic_launcher))
-                                                    .setIntent(
-                                                        Intent(context, MainActivity::class.java).setAction("atajo.archivos"),
-                                                    )
-                                                    .build()
-                                                sm.requestPinShortcut(info, null)
-                                                toast("Acceso directo enviado al inicio.")
-                                            } else {
-                                                bookmarks = FileManagerEngine.toggleBookmark(
-                                                    context,
-                                                    FmBookmark(label = section.label, path = currentBookmarkKey),
-                                                )
-                                                toast("Guardado en Favoritos.")
-                                            }
-                                        },
-                                    )
+                                        }
+                                        if (cloudFolders.isNotEmpty()) {
+                                            add(
+                                                DriveQuickFolderItem(
+                                                    id = "cloud_root",
+                                                    title = "TeleDrive",
+                                                    subtitle = "${cloudFolders.size} canales",
+                                                ),
+                                            )
+                                        }
+                                    }
                                 }
+                                DriveQuickFoldersStrip(
+                                    folders = quickFolders,
+                                    onFolderClick = { item ->
+                                        if (item.id == "cloud_root") {
+                                            section = FileSection.TELEDRIVE_CLOUD
+                                        } else {
+                                            section = FileSection.APP_STORAGE
+                                            currentDirPath = item.id
+                                        }
+                                        selectedIds = emptySet()
+                                    },
+                                )
                             }
                         }
 
-                        if (searchOpen) {
-                            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                                OutlinedTextField(
-                                    value = searchQuery,
-                                    onValueChange = { searchQuery = it },
-                                    placeholder = { Text("Buscar nombre o extensión (.jpg, .zip, .mp4…)") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth().testTag("fm_search_input"),
-                                )
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState())
-                                        .padding(top = 6.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    TeleDriveSearchMatcher.quickExtensions.forEach { ext ->
-                                        FilterChip(
-                                            selected = searchQuery.contains(ext, ignoreCase = true),
-                                            onClick = { searchQuery = if (searchQuery.trim() == ext) "" else ext },
-                                            label = { Text(ext) },
-                                        )
-                                    }
+                        if (searchQuery.isNotBlank()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                TeleDriveSearchMatcher.quickExtensions.forEach { ext ->
+                                    FilterChip(
+                                        selected = searchQuery.contains(ext, ignoreCase = true),
+                                        onClick = { searchQuery = if (searchQuery.trim() == ext) "" else ext },
+                                        label = { Text(ext) },
+                                    )
                                 }
                             }
                         }
@@ -850,30 +814,11 @@ fun FileManagerView(
                 }
             },
             floatingActionButton = {
-                Box {
-                    FloatingActionButton(
-                        onClick = { fabMenuOpen = true },
-                        modifier = Modifier.testTag("fm_fab_add"),
-                    ) {
-                        Icon(Icons.Outlined.Add, contentDescription = "Crear o importar")
-                    }
-                    DropdownMenu(expanded = fabMenuOpen, onDismissRequest = { fabMenuOpen = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Nueva carpeta") },
-                            leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, contentDescription = null) },
-                            onClick = { fabMenuOpen = false; showNewFolderDialog = true },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Importar archivo") },
-                            leadingIcon = { Icon(Icons.Outlined.UploadFile, contentDescription = null) },
-                            onClick = { fabMenuOpen = false; importFileLauncher.launch(arrayOf("*/*")) },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Subir desde TeleDrive") },
-                            leadingIcon = { Icon(Icons.Outlined.CloudUpload, contentDescription = null) },
-                            onClick = { fabMenuOpen = false; onOpenTeleDrive() },
-                        )
-                    }
+                FloatingActionButton(
+                    onClick = { fabMenuOpen = true },
+                    modifier = Modifier.testTag("fm_fab_add"),
+                ) {
+                    Icon(Icons.Outlined.Add, contentDescription = "Crear nuevo")
                 }
             },
         ) { innerPadding ->
@@ -900,6 +845,7 @@ fun FileManagerView(
                                 searchQuery.isNotBlank() -> "Sin resultados para «$searchQuery»"
                                 section == FileSection.TELEDRIVE_CLOUD -> "Aún no hay archivos en la nube sincronizados."
                                 section == FileSection.BOOKMARKS -> "No tienes favoritos todavía."
+                                section == FileSection.TRASH -> "La papelera está vacía."
                                 else -> "Esta carpeta está vacía."
                             },
                             style = MaterialTheme.typography.bodyMedium,
@@ -928,7 +874,17 @@ fun FileManagerView(
                             entry = entry,
                             selected = entry.id in selectedIds,
                             menuExpanded = openItemMenuId == entry.id,
-                            onToggleMenu = { open -> openItemMenuId = if (open) entry.id else null },
+                            onToggleMenu = { open ->
+                                if (open) {
+                                    if (section == FileSection.TRASH) {
+                                        openItemMenuId = entry.id
+                                    } else {
+                                        actionSheetTarget = entry
+                                    }
+                                } else {
+                                    openItemMenuId = null
+                                }
+                            },
                             onClick = {
                                 if (selectedIds.isNotEmpty()) {
                                     selectedIds = if (entry.id in selectedIds) selectedIds - entry.id else selectedIds + entry.id
@@ -956,7 +912,17 @@ fun FileManagerView(
                             isBookmarked = bookmarks.any { it.path == entry.path },
                             isVirtualRoot = isVirtualRoot,
                             menuExpanded = openItemMenuId == entry.id,
-                            onToggleMenu = { open -> openItemMenuId = if (open) entry.id else null },
+                            onToggleMenu = { open ->
+                                if (open) {
+                                    if (section == FileSection.TRASH) {
+                                        openItemMenuId = entry.id
+                                    } else {
+                                        actionSheetTarget = entry
+                                    }
+                                } else {
+                                    openItemMenuId = null
+                                }
+                            },
                             onClick = {
                                 if (selectedIds.isNotEmpty()) {
                                     selectedIds = if (entry.id in selectedIds) selectedIds - entry.id else selectedIds + entry.id
@@ -1082,6 +1048,119 @@ fun FileManagerView(
                     }
                 }
             },
+        )
+    }
+
+    if (fabMenuOpen) {
+        DriveCreateBottomSheet(
+            onDismiss = { fabMenuOpen = false },
+            onCreateFolder = { showNewFolderDialog = true },
+            onUploadFile = { importFileLauncher.launch(arrayOf("*/*")) },
+            onScanOcr = { importFileLauncher.launch(arrayOf("image/*", "application/pdf")) },
+            onOpenTeleDrive = onOpenTeleDrive,
+        )
+    }
+
+    previewTarget?.let { target ->
+        UnifiedDrivePreviewHost(
+            target = target.let {
+                UnifiedPreviewTarget(
+                    title = it.name,
+                    localPath = it.path,
+                    mimeType = it.mimeType,
+                    sizeBytes = it.sizeBytes,
+                    isCloudPending = it.isCloud && !it.isDownloaded,
+                )
+            },
+            onDismiss = { previewTarget = null },
+            onOpenExternal = {
+                FileManagerEngine.openEntryExternal(context, target)
+                    .onFailure { toast(it.message ?: "No hay app para abrir este archivo.") }
+            },
+            onShare = {
+                FileManagerEngine.shareEntries(context, listOf(target))
+                    .onFailure { toast(it.message ?: "No se pudo compartir.") }
+            },
+            onOpenInNeriPlayer = onOpenInNeriPlayer,
+            onSendTextToLocalAi = onSendTextToLocalAi,
+        )
+    }
+
+    actionSheetTarget?.let { entry ->
+        val isLocalWritable = !entry.isCloud && entry.safUri == null && !(section == FileSection.APP_STORAGE && currentDirPath.isBlank() && entry.isDirectory)
+        DriveItemActionSheet(
+            title = entry.name,
+            subtitle = if (entry.isDirectory) "${entry.childCount} elementos" else entry.mimeType,
+            isStarred = bookmarks.any { it.path == entry.path },
+            isEncrypted = entry.isEncrypted,
+            canModifyLocal = isLocalWritable,
+            canAnalyzeWithAi = !entry.isDirectory && TeleDriveMimeCatalog.isCodeOrText(entry.name, entry.mimeType) && onSendTextToLocalAi != null,
+            onDismiss = { actionSheetTarget = null },
+            onToggleStar = {
+                bookmarks = FileManagerEngine.toggleBookmark(
+                    context,
+                    FmBookmark(
+                        label = entry.name,
+                        path = entry.path,
+                        isSaf = entry.safUri != null,
+                        isCloud = entry.isCloud,
+                        chatId = entry.chatId,
+                    ),
+                )
+            },
+            onMove = { clipboard = FmClipboard(FmClipboardMode.CUT, listOf(entry)); toast("Listo para mover: ${entry.name}") },
+            onRename = { renameTarget = entry },
+            onToggleEncrypt = {
+                scope.launch {
+                    FileManagerEngine.toggleEncryptFile(context, entry)
+                        .onSuccess {
+                            toast(if (entry.isEncrypted) "Descifrado: ${it.name}" else "Cifrado: ${it.name}")
+                            refreshTick++
+                        }
+                        .onFailure { toast(it.message ?: "No se pudo cifrar/descifrar.") }
+                }
+            },
+            onCompressZip = { compressTargets = listOf(entry) },
+            onShare = {
+                FileManagerEngine.shareEntries(context, listOf(entry))
+                    .onFailure { toast(it.message ?: "No se pudo compartir.") }
+            },
+            onMoveToTrash = {
+                scope.launch {
+                    val activeDao = driveDao
+                    if (activeDao != null) {
+                        withContext(Dispatchers.IO) {
+                            activeDao.upsert(
+                                DriveEntity(
+                                    id = entry.id,
+                                    name = entry.name,
+                                    mimeType = entry.mimeType,
+                                    isFolder = entry.isDirectory,
+                                    sizeBytes = entry.sizeBytes,
+                                    localPath = entry.path,
+                                    syncStatus = DriveSyncStatus.LOCAL_ONLY,
+                                    isTrashed = true,
+                                    updatedAtMs = System.currentTimeMillis(),
+                                ),
+                            )
+                        }
+                        toast("Movido a la papelera.")
+                    } else {
+                        deleteTargets = listOf(entry)
+                    }
+                }
+            },
+            onAnalyzeWithAi = if (onSendTextToLocalAi != null) {
+                {
+                    scope.launch {
+                        val txt = withContext(Dispatchers.IO) {
+                            runCatching { File(entry.path).readText().take(256 * 1024) }.getOrDefault("")
+                        }
+                        if (txt.isNotBlank()) onSendTextToLocalAi(entry.name, txt, entry.path)
+                        else toast("No se pudo leer texto del archivo.")
+                    }
+                }
+            } else null,
         )
     }
 }

@@ -97,6 +97,8 @@ import com.example.data.teledrive.TeleDriveSearchMatcher
 import com.example.data.teledrive.TeleDriveSection
 import com.example.data.teledrive.TeleDriveValidators
 import com.example.data.teledrive.TeleDriveVirtualFolderEntity
+import com.example.ui.screens.files.UnifiedDrivePreviewHost
+import com.example.ui.screens.files.UnifiedPreviewTarget
 import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
@@ -124,6 +126,8 @@ internal fun TeleDriveDriveView(
     onSelectFolder: (TeleDriveFolderEntity) -> Unit,
     onGoToConnect: () -> Unit,
     onCreateVirtualFolder: (String) -> Unit,
+    onOpenInNeriPlayer: (() -> Unit)? = null,
+    onSendTextToLocalAi: ((fileName: String, content: String, sourcePath: String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -616,9 +620,16 @@ internal fun TeleDriveDriveView(
     }
 
     previewItem?.let { item ->
-        TeleDrivePreviewDialog(
-            item = item,
+        UnifiedDrivePreviewHost(
+            target = UnifiedPreviewTarget(
+                title = item.fileName,
+                localPath = item.localPath,
+                mimeType = item.mimeType,
+                sizeBytes = item.sizeBytes,
+                isCloudPending = !item.isDownloaded || item.localPath.isBlank(),
+            ),
             onDismiss = { previewItem = null },
+            onDownloadCloud = { triggerDownload(item, openAfter = true) },
             onOpenExternal = {
                 if (item.localPath.isNotBlank()) {
                     TeleDriveFileOpener.openExternal(context, item)
@@ -631,6 +642,8 @@ internal fun TeleDriveDriveView(
                         .onFailure { feedback = it.message }
                 }
             },
+            onOpenInNeriPlayer = onOpenInNeriPlayer,
+            onSendTextToLocalAi = onSendTextToLocalAi,
         )
     }
 

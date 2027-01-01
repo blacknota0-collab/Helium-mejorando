@@ -15,6 +15,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FolderZip
@@ -264,6 +265,13 @@ fun FileManagerDrawerContent(
                 modifier = Modifier
                     .padding(NavigationDrawerItemDefaults.ItemPadding)
                     .testTag("fm_drawer_bookmarks"),
+            )
+            DrawerShortcutItem(
+                label = "Papelera",
+                icon = Icons.Outlined.DeleteOutline,
+                selected = activeSection == FileSection.TRASH,
+                tag = "fm_drawer_trash",
+                onClick = { onSelectSection(FileSection.TRASH) },
             )
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp, horizontal = 16.dp))

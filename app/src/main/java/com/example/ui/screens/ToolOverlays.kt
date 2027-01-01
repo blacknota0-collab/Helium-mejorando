@@ -8,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.example.ui.screens.chat.ChatLocalScreen
 import com.example.ui.screens.conceptmap.ConceptMapViewerOverlay
 import com.example.ui.screens.files.FileManagerView
 import com.example.ui.screens.media.MediaGalleryScreen
@@ -41,6 +42,8 @@ import com.example.ui.viewmodel.ChatLocalViewModel
 import com.example.ui.viewmodel.MainUiState
 import com.example.ui.viewmodel.ToolOverlay
 import com.example.ui.viewmodel.openFileManager
+import com.example.ui.viewmodel.openLocalFileChat
+import com.example.ui.viewmodel.openNeriPlayer
 import com.example.ui.viewmodel.openTeleDrive
 
 /**
@@ -138,10 +141,28 @@ fun ToolOverlayHost(
                 viewModel = viewModel,
                 onBack = { viewModel.dismissOverlay() },
                 onOpenFileManager = { viewModel.openFileManager() },
+                onOpenInNeriPlayer = { viewModel.openNeriPlayer() },
+                onSendTextToLocalAi = { name, content, path ->
+                    viewModel.openLocalFileChat(
+                        fileName = name,
+                        content = content,
+                        sourcePath = path,
+                        autoSend = true,
+                    )
+                },
             )
             ToolOverlay.FileManager -> FileManagerView(
                 onBack = { viewModel.dismissOverlay() },
                 onOpenTeleDrive = { viewModel.openTeleDrive() },
+                onOpenInNeriPlayer = { viewModel.openNeriPlayer() },
+                onSendTextToLocalAi = { name, content, path ->
+                    viewModel.openLocalFileChat(
+                        fileName = name,
+                        content = content,
+                        sourcePath = path,
+                        autoSend = true,
+                    )
+                },
             )
             ToolOverlay.NeriPlayer -> NeriPlayerScreen(
                 onBack = { viewModel.dismissOverlay() },
@@ -153,6 +174,13 @@ fun ToolOverlayHost(
                 hasLocalModel = state.isModelPresent,
                 viewModel = viewModel,
                 onBack = { viewModel.dismissOverlay() },
+            )
+            is ToolOverlay.LocalFileChat -> ChatLocalScreen(
+                onBack = { viewModel.dismissOverlay() },
+                initialFileName = overlay.fileName,
+                initialFileContent = overlay.content,
+                initialSourcePath = overlay.sourcePath,
+                autoSendInitial = overlay.autoSend,
             )
             is ToolOverlay.ModelStatus -> ModelStatusOverlayView(overlay, state, viewModel)
             is ToolOverlay.StorageCleaner -> StorageCleanerOverlayView(overlay, viewModel)

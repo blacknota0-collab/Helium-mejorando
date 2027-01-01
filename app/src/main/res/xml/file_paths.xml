@@ -21,4 +21,7 @@
     <cache-path
         name="teledrive_staging"
         path="teledrive_staging/" />
+    <cache-path
+        name="exports"
+        path="exports/" />
 </paths>

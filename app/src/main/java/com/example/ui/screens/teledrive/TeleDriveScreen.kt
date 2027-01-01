@@ -121,6 +121,8 @@ fun TeleDriveView(
     viewModel: ChatLocalViewModel,
     onBack: () -> Unit,
     onOpenFileManager: () -> Unit = {},
+    onOpenInNeriPlayer: (() -> Unit)? = null,
+    onSendTextToLocalAi: ((fileName: String, content: String, sourcePath: String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -586,6 +588,8 @@ fun TeleDriveView(
                         onSelectFolder = { folder -> tdManager.selectFolder(folder.chatId, folder.title, "") },
                         onGoToConnect = { section = TeleDriveSection.TRANSFERS },
                         onCreateVirtualFolder = createVirtualFolderFn,
+                        onOpenInNeriPlayer = onOpenInNeriPlayer,
+                        onSendTextToLocalAi = onSendTextToLocalAi,
                     )
 
                     TeleDriveSection.TRANSFERS -> TeleDriveCloudQueueTab(

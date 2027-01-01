@@ -13,6 +13,7 @@ enum class FileSection(val label: String) {
     ARCHIVES("Comprimidos"),
     DOWNLOADS("Descargas"),
     BOOKMARKS("Favoritos"),
+    TRASH("Papelera"),
     EXTERNAL_SAF("Almacenamiento externo"),
 }
 
