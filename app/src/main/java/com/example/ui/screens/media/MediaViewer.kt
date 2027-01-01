@@ -40,9 +40,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-private fun rememberLocalMedia(category: ExplorerFileCategory): State<List<ExplorerFileItem>?> {
+private fun rememberLocalMedia(category: ExplorerFileCategory, refresh: Boolean = true): State<List<ExplorerFileItem>?> {
     val context = LocalContext.current
-    return produceState<List<ExplorerFileItem>?>(null, category) {
+    return produceState<List<ExplorerFileItem>?>(null, category, refresh) {
         value = null
         value = withContext(Dispatchers.IO) {
             LocalAppFilesScanner.scan(context).filter { it.category == category }
@@ -56,7 +56,7 @@ private fun rememberLocalMedia(category: ExplorerFileCategory): State<List<Explo
 fun AppGalleryDialog(onDismiss: () -> Unit) {
     var tab by remember { mutableStateOf(ExplorerFileCategory.PHOTO) }
     var open by remember { mutableStateOf<ExplorerFileItem?>(null) }
-    val media by rememberLocalMedia(tab)
+    val media by rememberLocalMedia(tab, open == null)
     val tabs = listOf(ExplorerFileCategory.PHOTO, ExplorerFileCategory.VIDEO, ExplorerFileCategory.AUDIO)
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -122,6 +122,7 @@ fun AppGalleryDialog(onDismiss: () -> Unit) {
 fun MediaViewerDialog(item: ExplorerFileItem, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scanned by rememberLocalMedia(item.category)
+    var toDelete by remember { mutableStateOf<ExplorerFileItem?>(null) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black).systemBarsPadding()) {
             val found = scanned ?: return@Box
@@ -141,6 +142,9 @@ fun MediaViewerDialog(item: ExplorerFileItem, onDismiss: () -> Unit) {
                             Toast.makeText(context, "No se pudo compartir", Toast.LENGTH_SHORT).show()
                         }
                     }) { Icon(Icons.Outlined.Share, "Compartir", tint = Color.White) }
+                    IconButton({ toDelete = list[current] }) {
+                        Icon(Icons.Outlined.Delete, "Borrar", tint = Color.White)
+                    }
                 }
                 if (item.category == ExplorerFileCategory.PHOTO) {
                     val pager = rememberPagerState(initialPage = start) { list.size }
@@ -156,6 +160,21 @@ fun MediaViewerDialog(item: ExplorerFileItem, onDismiss: () -> Unit) {
                 }
             }
         }
+    }
+    toDelete?.let { file ->
+        AlertDialog(
+            onDismissRequest = { toDelete = null },
+            title = { Text("¿Borrar del teléfono?") },
+            text = { Text(file.fileName) },
+            confirmButton = {
+                TextButton({
+                    toDelete = null
+                    if (File(file.localPath).delete()) onDismiss()
+                    else Toast.makeText(context, "No se pudo borrar", Toast.LENGTH_SHORT).show()
+                }) { Text("Borrar") }
+            },
+            dismissButton = { TextButton({ toDelete = null }) { Text("Cancelar") } },
+        )
     }
 }
 

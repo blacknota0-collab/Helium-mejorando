@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.viewmodel.runLocalAiForRouter
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.background
@@ -101,7 +102,7 @@ fun ToolsScreen(
     var showGallery by remember { androidx.compose.runtime.mutableStateOf(false) }
     if (showGallery) com.example.ui.screens.media.AppGalleryDialog { showGallery = false }
     var showAiGroup by remember { androidx.compose.runtime.mutableStateOf(false) }
-    if (showAiGroup) com.example.ui.screens.aigroup.AiGroupChatDialog { showAiGroup = false }
+    if (showAiGroup) com.example.ui.screens.aigroup.AiGroupChatDialog(viewModel::runLocalAiForRouter) { showAiGroup = false }
     val extra = LocalChatColors.current
     val previewHero = if (LocalInspectionMode.current) painterResource(R.drawable.img_hero_local_ai) else null
 
