@@ -80,3 +80,6 @@ feat: unify Espacio (source/filter), Hub labels, Alive UI space shortcuts
 ## 8.19
 - Arrastrar y soltar texto o un archivo desde otra app.
 - Miniaturas de fotos y videos en el Gestor de archivos.
+
+## 8.20
+- APK más liviano: dex comprimido.

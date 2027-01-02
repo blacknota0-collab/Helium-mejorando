@@ -14,8 +14,8 @@ android {
     applicationId = "com.aistudio.chatlocal.uzlfvu"
     minSdk = 29
     targetSdk = 37
-    versionCode = 92
-    versionName = "8.19"
+    versionCode = 93
+    versionName = "8.20"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     ndk { abiFilters += listOf("arm64-v8a") }
@@ -75,6 +75,10 @@ android {
     resValues = false
   }
   packaging {
+    // Comprime el dex dentro del APK: descarga mucho más liviana
+    dex {
+      useLegacyPackaging = true
+    }
     jniLibs {
       useLegacyPackaging = true
     }
