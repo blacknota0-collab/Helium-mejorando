@@ -24,6 +24,9 @@ class UploadWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        if (com.example.data.teledrive.TeleDriveDrivePrefs.isUploadBlockedByNetwork(applicationContext)) {
+            return@withContext Result.retry()
+        }
         val entryId = inputData.getString(KEY_ENTRY_ID)
         val pendingList = if (!entryId.isNullOrBlank()) {
             listOfNotNull(driveDao.findById(entryId))

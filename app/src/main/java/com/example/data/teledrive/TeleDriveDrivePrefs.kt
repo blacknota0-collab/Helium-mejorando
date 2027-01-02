@@ -50,6 +50,18 @@ object TeleDriveDrivePrefs {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit { putBoolean(KEY_VIDEO_AS_DOCUMENT, asDocument) }
     }
 
+    fun isWifiOnly(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean("upload_wifi_only", false)
+
+    fun setWifiOnly(context: Context, wifiOnly: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit { putBoolean("upload_wifi_only", wifiOnly) }
+    }
+
+    /** True si el usuario pidió solo Wi-Fi y la red actual es de datos medidos. */
+    fun isUploadBlockedByNetwork(context: Context): Boolean =
+        isWifiOnly(context) &&
+            context.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered != false
+
     fun loadStarredIds(context: Context): Set<String> =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getStringSet(KEY_STARRED, emptySet())

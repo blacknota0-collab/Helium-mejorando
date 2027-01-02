@@ -71,6 +71,12 @@ class TeleDriveUploadService : Service() {
             var processedCount = 0
             while (true) {
                 val job = dao.getNextPendingJob() ?: break
+                if (com.example.data.teledrive.TeleDriveDrivePrefs.isUploadBlockedByNetwork(applicationContext)) {
+                    notifyText("En pausa: sin Wi-Fi. Inicia la cola al conectarte.")
+                    stopForeground(STOP_FOREGROUND_DETACH)
+                    stopSelf(startId)
+                    return@launch
+                }
                 processedCount++
                 val dest = job.targetChatId.takeIf { it != 0L } ?: effectiveChatId
                 val folderPath = job.targetFolderPath.ifBlank {

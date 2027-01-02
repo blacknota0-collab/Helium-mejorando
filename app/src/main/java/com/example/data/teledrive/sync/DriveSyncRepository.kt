@@ -147,7 +147,9 @@ class DriveSyncRepository(
 
     fun enqueueRetryWorker(entryId: String? = null) {
         val constraints = Constraints.Builder()
-            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .setRequiredNetworkType(
+                if (com.example.data.teledrive.TeleDriveDrivePrefs.isWifiOnly(context)) NetworkType.UNMETERED else NetworkType.CONNECTED,
+            )
             .build()
         val input = if (!entryId.isNullOrBlank()) {
             Data.Builder().putString(UploadWorker.KEY_ENTRY_ID, entryId).build()

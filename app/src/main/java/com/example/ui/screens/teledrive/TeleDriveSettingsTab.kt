@@ -232,6 +232,31 @@ internal fun TeleDriveSettingsTab(
                     )
                 }
 
+                val wifiOnly = androidx.compose.runtime.remember {
+                    androidx.compose.runtime.mutableStateOf(com.example.data.teledrive.TeleDriveDrivePrefs.isWifiOnly(context))
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Subir solo con Wi-Fi", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "La cola no gasta datos móviles",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = wifiOnly.value,
+                        onCheckedChange = {
+                            wifiOnly.value = it
+                            com.example.data.teledrive.TeleDriveDrivePrefs.setWifiOnly(context, it)
+                        },
+                    )
+                }
+
                 Text(
                     if (vault.hasTdLibDbKey) {
                         "Clave de cifrado local TDLib (AES-256, 32 bytes): lista (••••${vault.tdLibDbKeyFingerprint})"

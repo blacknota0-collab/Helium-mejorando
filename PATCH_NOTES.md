@@ -73,3 +73,6 @@ feat: unify Espacio (source/filter), Hub labels, Alive UI space shortcuts
 ## 8.17
 - Perfil: 4 bloques plegados por defecto.
 - Gestor de archivos: "analizar con IA" ya no carga archivos grandes completos en RAM.
+
+## 8.18
+- TeleDrive: opción "Subir solo con Wi-Fi" (apagada por defecto).
