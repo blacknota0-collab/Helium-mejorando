@@ -25,6 +25,8 @@ import com.example.data.model.StorageStats
 import com.example.data.model.StoryEntry
 import com.example.data.model.TaskEntry
 import com.example.data.model.UsageStats
+import com.example.data.model.SpaceItemType
+import com.example.data.model.SpaceSource
 import java.io.File
 
 enum class MainTab { CHATS, GROUPS, TOOLS, LIBRARY, PROFILE }
@@ -99,7 +101,10 @@ sealed interface ToolOverlay {
     data object NeriPlayer : ToolOverlay
     data object MediaGallery : ToolOverlay
     data object CloudAiVault : ToolOverlay
-    data object UnifiedSpace : ToolOverlay
+    data class UnifiedSpace(
+        val source: SpaceSource = SpaceSource.LOCAL,
+        val filter: SpaceItemType = SpaceItemType.TODO,
+    ) : ToolOverlay
     data class LocalFileChat(
         val fileName: String? = null,
         val content: String? = null,

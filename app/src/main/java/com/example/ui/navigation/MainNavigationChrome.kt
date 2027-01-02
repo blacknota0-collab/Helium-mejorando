@@ -44,8 +44,8 @@ internal data class NavDest(
 internal val mainDestinations = listOf(
     NavDest(MainTab.CHATS, "Chats", Icons.Rounded.ChatBubble, Icons.Outlined.ChatBubbleOutline),
     NavDest(MainTab.GROUPS, "Grupos", Icons.Rounded.Groups, Icons.Outlined.Groups),
-    NavDest(MainTab.TOOLS, "Herramientas", Icons.Rounded.Build, Icons.Outlined.Build),
-    NavDest(MainTab.LIBRARY, "Biblioteca", Icons.Rounded.FolderCopy, Icons.Outlined.FolderCopy),
+    NavDest(MainTab.TOOLS, "Hub", Icons.Rounded.Build, Icons.Outlined.Build),
+    NavDest(MainTab.LIBRARY, "Espacio", Icons.Rounded.FolderCopy, Icons.Outlined.FolderCopy),
     NavDest(MainTab.PROFILE, "Tú", Icons.Rounded.Person, Icons.Outlined.PersonOutline),
 )
 

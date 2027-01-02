@@ -149,17 +149,14 @@ fun ChatLocalViewModel.openNeriPlayer() {
     _uiState.update { it.copy(toolOverlay = ToolOverlay.NeriPlayer) }
 }
 
-/** Abre el módulo unificado «Espacio». */
-fun ChatLocalViewModel.openUnifiedSpace() {
-    returnToSpace = false
-    _uiState.update { it.copy(toolOverlay = ToolOverlay.UnifiedSpace) }
-}
-
 /** Abre una herramienta desde «Espacio»: al volver atrás se regresa a él. */
 fun ChatLocalViewModel.openFromSpace(open: () -> Unit) {
     returnToSpace = true
     open()
 }
+
+// openUnifiedSpace(source, filter) vive en ChatLocalViewModelSpaceExt.kt
+
 
 /** Opens the unified Gallery for photos and videos (local + TeleDrive). */
 fun ChatLocalViewModel.openMediaGallery() {

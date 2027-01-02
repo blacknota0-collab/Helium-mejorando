@@ -3646,7 +3646,11 @@ class ChatLocalViewModel(app: Application) : AndroidViewModel(app) {
     fun dismissOverlay() {
 
         val current = _uiState.value.toolOverlay
-        val next = if (returnToSpace && current != ToolOverlay.UnifiedSpace) ToolOverlay.UnifiedSpace else null
+        val next = if (returnToSpace && current !is ToolOverlay.UnifiedSpace) {
+            ToolOverlay.UnifiedSpace()
+        } else {
+            null
+        }
         returnToSpace = false
 
         if (current == ToolOverlay.ImageStudio && !_uiState.value.imageStudio.isGenerating) {

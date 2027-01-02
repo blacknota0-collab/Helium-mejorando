@@ -178,7 +178,12 @@ fun ToolOverlayHost(
             ToolOverlay.MediaGallery -> MediaGalleryScreen(
                 onBack = { viewModel.dismissOverlay() },
             )
-            ToolOverlay.UnifiedSpace -> UnifiedSpaceScreen(state = state, viewModel = viewModel)
+            is ToolOverlay.UnifiedSpace -> UnifiedSpaceScreen(
+                state = state,
+                viewModel = viewModel,
+                initialSource = overlay.source,
+                initialFilter = overlay.filter,
+            )
             ToolOverlay.CloudAiVault -> CloudAiVaultScreen(
                 hasLocalModel = state.isModelPresent,
                 viewModel = viewModel,
