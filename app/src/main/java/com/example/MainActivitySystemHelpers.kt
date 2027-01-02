@@ -159,6 +159,24 @@ internal fun ComponentActivity.handleIncomingIntent(
     }
 }
 
+/** Arrastrar y soltar desde otra app (DeX / multiventana): reutiliza la ruta de "Compartir". */
+internal fun ComponentActivity.handleDrop(event: android.view.DragEvent, viewModel: ChatLocalViewModel): Boolean {
+    if (event.localState != null) return false
+    if (event.action != android.view.DragEvent.ACTION_DROP) return true
+    val item = event.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0) ?: return false
+    requestDragAndDropPermissions(event)
+    val send = Intent(Intent.ACTION_SEND)
+    val uri = item.uri
+    if (uri != null) {
+        send.type = contentResolver.getType(uri)
+        send.putExtra(Intent.EXTRA_STREAM, uri)
+    } else {
+        send.putExtra(Intent.EXTRA_TEXT, item.coerceToText(this).toString())
+    }
+    handleIncomingIntent(send, viewModel)
+    return true
+}
+
 internal fun ComponentActivity.registerDynamicShortcuts() {
     val sp = getSharedPreferences("chatlocal_boot", Context.MODE_PRIVATE)
     if (sp.getBoolean("shortcuts_registered", false)) return

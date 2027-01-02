@@ -1,5 +1,10 @@
 package com.example.ui.screens.files
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -275,6 +280,20 @@ fun FmEntryIcon(
         return
     }
 
+    // Miniatura del sistema para fotos y videos locales, decodificada a tamaño reducido
+    val systemThumb by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, entry.path) {
+        value = if (entry.isDirectory) null else withContext(Dispatchers.IO) { loadSmallThumbnail(File(entry.path)) }
+    }
+    systemThumb?.let { bitmap ->
+        Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription = entry.name,
+            contentScale = ContentScale.Crop,
+            modifier = modifier.clip(RoundedCornerShape(8.dp)),
+        )
+        return
+    }
+
     val (icon, tint) = fmIconAndTint(entry)
     Box(
         modifier = modifier,
@@ -307,4 +326,21 @@ private fun fmIconAndTint(entry: ManagedEntry): Pair<ImageVector, androidx.compo
             Icons.Outlined.Description to MaterialTheme.colorScheme.primary
         else -> Icons.AutoMirrored.Outlined.InsertDriveFile to MaterialTheme.colorScheme.onSurfaceVariant
     }
+}
+
+private val thumbCache = object : android.util.LruCache<String, android.graphics.Bitmap>(4 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: android.graphics.Bitmap) = value.byteCount
+}
+
+private fun loadSmallThumbnail(file: File): android.graphics.Bitmap? {
+    val key = "${file.path}:${file.lastModified()}"
+    thumbCache.get(key)?.let { return it }
+    val size = android.util.Size(160, 160)
+    return runCatching {
+        when (file.extension.lowercase()) {
+            "jpg", "jpeg", "png", "webp", "heic", "gif" -> android.media.ThumbnailUtils.createImageThumbnail(file, size, null)
+            "mp4", "mkv", "webm", "mov", "3gp" -> android.media.ThumbnailUtils.createVideoThumbnail(file, size, null)
+            else -> null
+        }
+    }.getOrNull()?.also { thumbCache.put(key, it) }
 }

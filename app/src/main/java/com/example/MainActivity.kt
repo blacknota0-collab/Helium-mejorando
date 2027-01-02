@@ -73,6 +73,8 @@ class MainActivity : ComponentActivity() {
             Trace.endSection()
         }
 
+        window.decorView.setOnDragListener { _, event -> handleDrop(event, viewModel) }
+
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
 
