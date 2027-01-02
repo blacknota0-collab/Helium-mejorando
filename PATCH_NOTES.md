@@ -86,3 +86,6 @@ feat: unify Espacio (source/filter), Hub labels, Alive UI space shortcuts
 
 ## 8.21
 - ChatLocalViewModel dividido en archivos de menos de 300 lineas, sin cambios de funcionamiento.
+
+## 8.22
+- Segunda tanda: 23 archivos grandes divididos, sin cambios de funcionamiento.
