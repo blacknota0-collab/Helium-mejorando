@@ -115,6 +115,11 @@ fun ContactsListScreen(
         state.archivedChats.count { it.isGroup == isGroupTab }
     }
 
+    val pinned = remember(filteredContacts, state.homeSearchQuery, state.activeTagFilter) {
+        if (state.homeSearchQuery.isNotBlank() || state.activeTagFilter.isNotBlank()) emptyList()
+        else filteredContacts.filter { it.isPinned }
+    }
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 96.dp),
@@ -302,12 +307,7 @@ fun ContactsListScreen(
             }
         }
 
-        // Contacts
-        // Carrusel de fijados (solo sin búsqueda ni filtro de etiqueta)
-        val pinned = remember(filteredContacts, state.homeSearchQuery, state.activeTagFilter) {
-            if (state.homeSearchQuery.isNotBlank() || state.activeTagFilter.isNotBlank()) emptyList()
-            else filteredContacts.filter { it.isPinned }
-        }
+        // Contacts + carrusel fijados
         if (pinned.isNotEmpty()) {
             item {
                 Text(
@@ -339,7 +339,12 @@ fun ContactsListScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                AgentAvatar(name = contact.name, agent = contact.members.firstOrNull(), isGroup = contact.isGroup, size = 28.dp)
+                                AgentAvatar(
+                                    name = contact.name,
+                                    agent = contact.members.firstOrNull(),
+                                    isGroup = contact.isGroup,
+                                    size = 28.dp,
+                                )
                                 Text(
                                     text = contact.name,
                                     style = MaterialTheme.typography.labelLarge,
