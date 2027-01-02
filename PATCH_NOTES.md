@@ -92,3 +92,6 @@ feat: unify Espacio (source/filter), Hub labels, Alive UI space shortcuts
 
 ## 8.23
 - Tercera tanda: 9 archivos grandes divididos, sin cambios de funcionamiento.
+
+## 8.24
+- Gestor de archivos: la pantalla se dividio en archivos de menos de 300 lineas.
