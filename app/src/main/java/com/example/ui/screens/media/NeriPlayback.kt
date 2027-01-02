@@ -38,7 +38,7 @@ object NeriPlayback {
             playbackParameters = PlaybackParameters(NeriPlayerPrefs.loadSpeed(context))
             addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(playing: Boolean) {
-                    isPlaying.value = playing
+                    NeriPlayback.isPlaying.value = playing
                 }
             })
         }
