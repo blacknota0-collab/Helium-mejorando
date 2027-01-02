@@ -34,7 +34,6 @@ internal fun FmEntryList(d: FmDeps, innerPadding: PaddingValues) {
     val displayedEntries = d.displayedEntries
     val isVirtualRoot = d.isVirtualRoot
     val itemMenuContent: @Composable (ManagedEntry) -> Unit = { FmItemMenu(d, it) }
-    val onOpenTeleDrive = d.onOpenTeleDrive
     val openEntry = d.openEntry
     var actionSheetTarget by fmState::actionSheetTarget
     var bookmarks by fmState::bookmarks
@@ -73,7 +72,12 @@ internal fun FmEntryList(d: FmDeps, innerPadding: PaddingValues) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (section == FileSection.TELEDRIVE_CLOUD) {
-                    TextButton(onClick = onOpenTeleDrive) { Text("Abrir TeleDrive") }
+                    TextButton(
+                        onClick = {
+                            fmState.cloudSheetTab = 0
+                            fmState.showCloudSheet = true
+                        },
+                    ) { Text("Conectar / ver cola en la nube") }
                 }
             }
         }

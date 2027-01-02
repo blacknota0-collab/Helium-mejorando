@@ -90,52 +90,94 @@ internal fun fmOpenEntry(d: FmDeps): (ManagedEntry) -> Unit {
     return openEntry
 }
 
-internal fun fmUploadToTeleDrive(d: FmDeps): (ManagedEntry) -> Unit {
+internal fun fmUploadBatchToTeleDrive(d: FmDeps): (List<ManagedEntry>) -> Unit {
     val fmState = d.fmState
     val context = d.context
     val dao = d.dao
     val scope = d.scope
     val toast = d.toast
     var statusBanner by fmState::statusBanner
-    val uploadToTeleDrive: (ManagedEntry) -> Unit = { entry ->
-        scope.launch {
-            val f = File(entry.path)
-            if (!f.exists()) { toast("Archivo no encontrado."); return@launch }
-            val uri = runCatching {
-                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
-            }.getOrNull() ?: run { toast("No se pudo preparar el archivo."); return@launch }
-            statusBanner = "Preparando ${entry.name} para TeleDrive…"
-            TeleDriveFileStager.stageUri(context.applicationContext, uri)
-                .onSuccess { staged ->
-                    val dup = withContext(Dispatchers.IO) { dao.findExistingBySha256(staged.sha256) }
-                    if (dup != null) {
-                        TeleDriveFileStager.deleteStagedFileSafely(context.applicationContext, staged.file.absolutePath)
-                        toast("Ya está en cola o subido a TeleDrive.")
-                    } else {
-                        withContext(Dispatchers.IO) {
-                            val targetChatId = TdLibClientManager.shared.status.value.selectedFolderChatId
-                            dao.insertUploadJob(
-                                TeleDriveUploadJobEntity(
-                                    targetChatId = targetChatId,
-                                    displayName = staged.displayName,
-                                    localStagingPath = staged.file.absolutePath,
-                                    mimeType = staged.mimeType,
-                                    sizeBytes = staged.sizeBytes,
-                                    sha256 = staged.sha256,
-                                    isDangerousExtension = staged.isDangerousExtension,
-                                    status = TeleDriveUploadStatus.PENDING.name,
-                                ),
-                            )
-                        }
-                        toast("En cola de TeleDrive: ${staged.displayName}")
+    return { entries ->
+        val localFiles = entries.filter { !it.isDirectory && !it.isCloud }
+        if (localFiles.isEmpty()) {
+            toast("Selecciona archivos locales para subir a la nube.")
+        } else {
+            scope.launch {
+                var queued = 0
+                var duplicates = 0
+                var failed = 0
+                val tdSnap = TdLibClientManager.shared.status.value
+                statusBanner = "Preparando ${localFiles.size} archivo(s) para la nube…"
+                localFiles.forEach { entry ->
+                    val f = File(entry.path)
+                    if (!f.exists()) {
+                        failed++
+                        return@forEach
                     }
-                    statusBanner = null
+                    val uri = runCatching {
+                        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
+                    }.getOrNull()
+                    if (uri == null) {
+                        failed++
+                        return@forEach
+                    }
+                    TeleDriveFileStager.stageUri(context.applicationContext, uri)
+                        .onSuccess { staged ->
+                            val dup = withContext(Dispatchers.IO) { dao.findExistingBySha256(staged.sha256) }
+                            if (dup != null) {
+                                TeleDriveFileStager.deleteStagedFileSafely(context.applicationContext, staged.file.absolutePath)
+                                duplicates++
+                            } else {
+                                withContext(Dispatchers.IO) {
+                                    dao.insertUploadJob(
+                                        TeleDriveUploadJobEntity(
+                                            targetChatId = tdSnap.selectedFolderChatId,
+                                            targetFolderPath = tdSnap.selectedVirtualFolderPath,
+                                            displayName = staged.displayName,
+                                            localStagingPath = staged.file.absolutePath,
+                                            mimeType = staged.mimeType,
+                                            sizeBytes = staged.sizeBytes,
+                                            sha256 = staged.sha256,
+                                            isDangerousExtension = staged.isDangerousExtension,
+                                            status = TeleDriveUploadStatus.PENDING.name,
+                                        ),
+                                    )
+                                }
+                                queued++
+                            }
+                        }
+                        .onFailure { failed++ }
                 }
-                .onFailure {
-                    statusBanner = null
-                    toast(it.message ?: "Error al encolar.")
+                statusBanner = null
+                if (queued > 0 && tdSnap.authState == com.example.data.teledrive.TdAuthState.READY && tdSnap.selectedFolderChatId != 0L) {
+                    val intent = android.content.Intent(context, com.example.service.TeleDriveUploadService::class.java).apply {
+                        putExtra(com.example.service.TeleDriveUploadService.EXTRA_TARGET_CHAT_ID, tdSnap.selectedFolderChatId)
+                        putExtra(com.example.service.TeleDriveUploadService.EXTRA_TARGET_FOLDER_PATH, tdSnap.selectedVirtualFolderPath)
+                    }
+                    runCatching { androidx.core.content.ContextCompat.startForegroundService(context, intent) }
                 }
+                val summary = buildString {
+                    if (queued > 0) append("$queued en subida/cola")
+                    if (duplicates > 0) {
+                        if (isNotEmpty()) append(" · ")
+                        append("$duplicates ya existían")
+                    }
+                    if (failed > 0) {
+                        if (isNotEmpty()) append(" · ")
+                        append("$failed con error")
+                    }
+                }.ifBlank { "No se pudieron preparar los archivos." }
+                toast(summary)
+                if (queued > 0 && tdSnap.authState != com.example.data.teledrive.TdAuthState.READY) {
+                    fmState.cloudSheetTab = 0
+                    fmState.showCloudSheet = true
+                }
+            }
         }
     }
-    return uploadToTeleDrive
+}
+
+internal fun fmUploadToTeleDrive(d: FmDeps): (ManagedEntry) -> Unit {
+    val batch = fmUploadBatchToTeleDrive(d)
+    return { entry -> batch(listOf(entry)) }
 }

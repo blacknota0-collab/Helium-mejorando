@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -121,8 +122,14 @@ fun ProfileScreen(
         derivedStateOf { state.backupLogs.takeLast(4).joinToString("\n") }
     }
 
-    LazyColumn(
+    Box(
         modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 760.dp),
         contentPadding = PaddingValues(bottom = 96.dp),
     ) {
         item {
@@ -662,6 +669,7 @@ fun ProfileScreen(
                 }
             }
         }
+    }
     }
 }
 

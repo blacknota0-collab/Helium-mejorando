@@ -89,6 +89,7 @@ val STUDIO_STYLES = linkedMapOf(
     "Realismo" to "photorealistic, natural skin texture, raw photo",
     "Anime" to "anime style, masterpiece, best quality",
     "Retrato" to "portrait, upper body, detailed face, soft light",
+    "Paisaje" to "scenery, wide shot, detailed background",
     "Cyberpunk" to "cyberpunk, neon lights, futuristic city",
     "Fantasía" to "fantasy art, magical atmosphere",
     "Cinematográfico" to "cinematic lighting, film still, depth of field",
@@ -138,7 +139,6 @@ fun ImageStudioGenerateTab(
 ) {
     val extra = LocalChatColors.current
     val context = LocalContext.current
-    var showBuilder by remember { mutableStateOf(false) }
     var showMoreTools by remember { mutableStateOf(false) }
     var showWildcards by remember { mutableStateOf(false) }
 
@@ -167,6 +167,10 @@ fun ImageStudioGenerateTab(
                 studio = studio,
                 onOpenLocalDream = onOpenLocalDream,
             )
+
+            if (studio.isGenerating || studio.livePreviewBytes != null) {
+                LiveProgressCard(studio)
+            }
 
             ModelPickerCard(
                 studio = studio,
@@ -412,81 +416,27 @@ fun ImageStudioGenerateTab(
                 }
             }
 
-            // Collapsible Prompt Builder
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surface,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, extra.border.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable { showBuilder = !showBuilder },
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        "Constructor rápido de prompt",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Icon(
-                        if (showBuilder) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                        contentDescription = if (showBuilder) "Ocultar constructor" else "Mostrar constructor",
-                        tint = extra.mutedText,
-                    )
-                }
-            }
-            if (showBuilder) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ImagePromptTools.BUILDER_CATEGORIES.forEach { category ->
-                        key(category.title) {
-                            Text(
-                                category.title,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = extra.accent,
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                category.chips.forEach { (label, tag) ->
-                                    key(label) {
-                                        val present = tag.lowercase() in studio.prompt.lowercase()
-                                        FilterChip(
-                                            selected = present,
-                                            onClick = {
-                                                onUpdateState { s ->
-                                                    s.copy(prompt = ImagePromptTools.appendTag(s.prompt, tag))
-                                                }
-                                            },
-                                            label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (hasLlmModel) {
-                OutlinedButton(
-                    onClick = {
+            OutlinedButton(
+                onClick = {
+                    if (hasLlmModel) {
                         val stylesCsv = studio.selectedStyles.joinToString(", ") { STUDIO_STYLES.getValue(it) }
                         onEnhancePrompt(stylesCsv)
-                    },
-                    enabled = studio.prompt.isNotBlank() && !studio.isGenerating,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("image_enhance_prompt_button"),
-                ) {
-                    Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.image_studio_enhance_prompt))
-                }
+                    } else {
+                        Toast.makeText(
+                            context,
+                            "Carga un modelo E2B o E4B en «Tú» para optimizar y traducir prompts.",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                },
+                enabled = studio.prompt.isNotBlank() && !studio.isGenerating,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("image_enhance_prompt_button"),
+            ) {
+                Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Optimizar y mejorar prompt (E2B / E4B)")
             }
 
             // Negative prompt panel
@@ -618,9 +568,7 @@ fun ImageStudioGenerateTab(
                 )
             }
 
-            if (studio.isGenerating || studio.livePreviewBytes != null) {
-                LiveProgressCard(studio)
-            }
+
             studio.errorText?.let { err ->
                 Surface(
                     shape = RoundedCornerShape(14.dp),

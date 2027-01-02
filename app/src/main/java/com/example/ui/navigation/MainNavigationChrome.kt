@@ -3,18 +3,16 @@ package com.example.ui.navigation
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.FolderCopy
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.PersonOutline
-import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.ChatBubble
-import androidx.compose.material.icons.rounded.FolderCopy
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Icon
@@ -41,11 +39,11 @@ internal data class NavDest(
     val unselectedIcon: ImageVector,
 )
 
+/** Clean 4-tab minimalist navigation: Chats · Grupos · Hub · Tú. */
 internal val mainDestinations = listOf(
     NavDest(MainTab.CHATS, "Chats", Icons.Rounded.ChatBubble, Icons.Outlined.ChatBubbleOutline),
     NavDest(MainTab.GROUPS, "Grupos", Icons.Rounded.Groups, Icons.Outlined.Groups),
-    NavDest(MainTab.TOOLS, "Hub", Icons.Rounded.Build, Icons.Outlined.Build),
-    NavDest(MainTab.LIBRARY, "Espacio", Icons.Rounded.FolderCopy, Icons.Outlined.FolderCopy),
+    NavDest(MainTab.TOOLS, "Hub", Icons.Rounded.GridView, Icons.Outlined.GridView),
     NavDest(MainTab.PROFILE, "Tú", Icons.Rounded.Person, Icons.Outlined.PersonOutline),
 )
 
@@ -57,7 +55,7 @@ internal fun MainBottomBar(
     val extra = LocalChatColors.current
     NavigationBar(
         containerColor = MaterialTheme.colorScheme.surface,
-        tonalElevation = 2.dp,
+        tonalElevation = 1.dp,
         modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars),
     ) {
         mainDestinations.forEach { dest ->
@@ -93,7 +91,7 @@ internal fun MainNavigationRail(
         containerColor = MaterialTheme.colorScheme.surface,
         modifier = Modifier.fillMaxHeight(),
     ) {
-        Spacer(Modifier.padding(top = 12.dp))
+        Spacer(Modifier.height(12.dp))
         mainDestinations.forEach { dest ->
             val selected = activeTab == dest.tab
             NavigationRailItem(
@@ -111,6 +109,7 @@ internal fun MainNavigationRail(
                     selectedTextColor = extra.accent,
                     indicatorColor = extra.accentSoft,
                 ),
+                modifier = Modifier.testTag("rail_${dest.tab.name.lowercase()}"),
             )
         }
     }

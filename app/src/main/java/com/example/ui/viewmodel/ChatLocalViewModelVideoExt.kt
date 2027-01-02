@@ -13,9 +13,7 @@ import kotlinx.coroutines.launch
  * in-memory [com.example.data.ai.LocalInferenceEngine] and Room-backed [videoRepository].
  */
 fun ChatLocalViewModel.openVideoStudio() {
-    _uiState.update { cur ->
-        cur.copy(toolOverlay = ToolOverlay.VideoStudio)
-    }
+    openMediaCenter(MediaCenterTab.VIDEOS)
 }
 
 fun ChatLocalViewModel.closeVideoStudio() {

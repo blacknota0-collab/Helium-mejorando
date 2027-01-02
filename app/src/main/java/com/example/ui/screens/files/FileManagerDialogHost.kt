@@ -25,7 +25,6 @@ internal fun FmDialogHost(d: FmDeps) {
     val driveDao = d.driveDao
     val importFileLauncher = d.importFileLauncher
     val onOpenInNeriPlayer = d.onOpenInNeriPlayer
-    val onOpenTeleDrive = d.onOpenTeleDrive
     val onSendTextToLocalAi = d.onSendTextToLocalAi
     val scope = d.scope
     val toast = d.toast
@@ -44,6 +43,8 @@ internal fun FmDialogHost(d: FmDeps) {
     var showGoToDialog by fmState::showGoToDialog
     var showHidden by fmState::showHidden
     var showNewFolderDialog by fmState::showNewFolderDialog
+    var showCloudSheet by fmState::showCloudSheet
+    var cloudSheetTab by fmState::cloudSheetTab
     if (showNewFolderDialog) {
         FmTextInputDialog(
             title = "Nueva carpeta",
@@ -56,7 +57,34 @@ internal fun FmDialogHost(d: FmDeps) {
                 scope.launch {
                     val parent = if (section == FileSection.APP_STORAGE) currentDirPath else ""
                     FileManagerEngine.createFolder(context, parent, name)
-                        .onSuccess { toast("Carpeta creada: ${it.name}"); refreshTick++ }
+                        .onSuccess { created ->
+                            val tdSnap = com.example.data.teledrive.TdLibClientManager.shared.status.value
+                            var syncedCloud = false
+                            if (tdSnap.authState == com.example.data.teledrive.TdAuthState.READY && tdSnap.selectedFolderChatId != 0L) {
+                                val cleanName = com.example.data.teledrive.TeleDrivePaths.sanitizeSegment(created.name)
+                                val parentPath = com.example.data.teledrive.TeleDrivePaths.normalizePath(tdSnap.selectedVirtualFolderPath)
+                                val fullPath = com.example.data.teledrive.TeleDrivePaths.joinPath(parentPath, cleanName)
+                                if (cleanName.isNotEmpty() && fullPath.isNotEmpty()) {
+                                    withContext(Dispatchers.IO) {
+                                        val parentId = if (parentPath.isEmpty()) 0L else d.dao.findVirtualFolder(tdSnap.selectedFolderChatId, parentPath)?.id ?: 0L
+                                        d.dao.insertVirtualFolder(
+                                            com.example.data.teledrive.TeleDriveVirtualFolderEntity(
+                                                chatId = tdSnap.selectedFolderChatId,
+                                                parentId = parentId,
+                                                name = cleanName,
+                                                fullPath = fullPath,
+                                            ),
+                                        )
+                                    }
+                                    syncedCloud = true
+                                }
+                            }
+                            toast(
+                                if (syncedCloud) "Carpeta creada y sincronizada: ${created.name}"
+                                else "Carpeta creada: ${created.name}",
+                            )
+                            refreshTick++
+                        }
                         .onFailure { toast(it.message ?: "No se pudo crear la carpeta.") }
                 }
             },
@@ -162,7 +190,19 @@ internal fun FmDialogHost(d: FmDeps) {
             onCreateFolder = { showNewFolderDialog = true },
             onUploadFile = { importFileLauncher.launch(arrayOf("*/*")) },
             onScanOcr = { importFileLauncher.launch(arrayOf("image/*", "application/pdf")) },
-            onOpenTeleDrive = onOpenTeleDrive,
+            onOpenTeleDrive = {
+                cloudSheetTab = 0
+                showCloudSheet = true
+            },
+        )
+    }
+
+    if (showCloudSheet) {
+        FileManagerCloudSheet(
+            dao = d.dao,
+            activeTab = cloudSheetTab,
+            onChangeTab = { cloudSheetTab = it },
+            onDismiss = { showCloudSheet = false; refreshTick++ },
         )
     }
 

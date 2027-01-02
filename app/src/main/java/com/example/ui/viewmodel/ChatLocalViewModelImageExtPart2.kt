@@ -92,11 +92,13 @@ fun ChatLocalViewModel.runHiresFix(record: GeneratedImageRecord) {
                 },
                 onProgress = { step, total, preview ->
                     _uiState.update { cur ->
+                        val hasNewPreview = preview != null
                         cur.copy(
                             imageStudio = cur.imageStudio.copy(
                                 progressStep = step,
                                 progressTotalSteps = total,
                                 livePreviewBytes = preview ?: cur.imageStudio.livePreviewBytes,
+                                livePreviewVersion = if (hasNewPreview) cur.imageStudio.livePreviewVersion + 1 else cur.imageStudio.livePreviewVersion,
                             ),
                         )
                     }

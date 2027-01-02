@@ -55,6 +55,8 @@ internal class FmState(context: Context) {
     var rawLocalEntries by mutableStateOf<List<ManagedEntry>>(emptyList())
     var statusBanner by mutableStateOf<String?>(null)
     var isSyncingCloud by mutableStateOf(false)
+    var showCloudSheet by mutableStateOf(false)
+    var cloudSheetTab by mutableIntStateOf(0)
     val downloadProgress = mutableStateMapOf<Int, Int>()
 }
 
@@ -81,8 +83,8 @@ internal class FmDeps(val fmState: FmState) {
     lateinit var goUp: () -> Unit
     lateinit var openEntry: (ManagedEntry) -> Unit
     lateinit var uploadToTeleDrive: (ManagedEntry) -> Unit
+    lateinit var uploadBatchToTeleDrive: (List<ManagedEntry>) -> Unit
     lateinit var onBack: () -> Unit
-    lateinit var onOpenTeleDrive: () -> Unit
     var onOpenInNeriPlayer: (() -> Unit)? = null
     var onSendTextToLocalAi: ((fileName: String, content: String, sourcePath: String) -> Unit)? = null
 }

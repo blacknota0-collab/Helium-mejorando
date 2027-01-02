@@ -144,21 +144,23 @@ fun ChatLocalViewModel.openCloudAiVault() {
     _uiState.update { it.copy(toolOverlay = ToolOverlay.CloudAiVault) }
 }
 
-/** Opens the native NeriPlayer audio/music player tool. */
-fun ChatLocalViewModel.openNeriPlayer() {
-    _uiState.update { it.copy(toolOverlay = ToolOverlay.NeriPlayer) }
+/** Opens the unified Media Center (Imágenes, Videos y Música). */
+fun ChatLocalViewModel.openMediaCenter(tab: MediaCenterTab = MediaCenterTab.ALL) {
+    _uiState.update { it.copy(toolOverlay = ToolOverlay.MediaCenter(tab)) }
 }
 
-/** Abre una herramienta desde «Espacio»: al volver atrás se regresa a él. */
+/** Opens the Documents & Skills Library from Hub. */
+fun ChatLocalViewModel.openLibrary() {
+    _uiState.update { it.copy(toolOverlay = ToolOverlay.Library) }
+}
+
+/** Opens the music tab inside the unified Media Center. */
+fun ChatLocalViewModel.openNeriPlayer() = openMediaCenter(MediaCenterTab.MUSIC)
+
+/** Opens the unified Media Center from Hub or legacy shortcuts. */
+fun ChatLocalViewModel.openMediaGallery() = openMediaCenter(MediaCenterTab.ALL)
+
+/** Kept for compatibility with any caller opening from secondary screens. */
 fun ChatLocalViewModel.openFromSpace(open: () -> Unit) {
-    returnToSpace = true
     open()
-}
-
-// openUnifiedSpace(source, filter) vive en ChatLocalViewModelSpaceExt.kt
-
-
-/** Opens the unified Gallery for photos and videos (local + TeleDrive). */
-fun ChatLocalViewModel.openMediaGallery() {
-    _uiState.update { it.copy(toolOverlay = ToolOverlay.MediaGallery) }
 }

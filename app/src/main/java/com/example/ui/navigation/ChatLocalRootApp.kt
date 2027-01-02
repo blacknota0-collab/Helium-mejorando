@@ -41,16 +41,16 @@ import com.example.data.model.ContactItem
 import com.example.data.model.ModelSlot
 import com.example.ui.screens.ChatScreen
 import com.example.ui.screens.ContactsListScreen
-import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.ToolOverlayHost
 import com.example.ui.screens.HubScreen
 import com.example.ui.components.NeriMiniPlayer
 import com.example.ui.theme.LocalChatColors
-import com.example.ui.viewmodel.openNeriPlayer
 import com.example.ui.viewmodel.ChatLocalViewModel
 import com.example.ui.viewmodel.MainTab
 import com.example.ui.viewmodel.MainUiState
+import com.example.ui.viewmodel.MediaCenterTab
+import com.example.ui.viewmodel.openMediaCenter
 
 @Composable
 internal fun ChatLocalRootApp(
@@ -90,11 +90,12 @@ internal fun ChatLocalRootApp(
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        val isWide = maxWidth >= 600.dp
+        val isMedium = maxWidth >= 600.dp
+        val isExpanded = maxWidth >= 840.dp
         val useSplitPane = when (state.settings.splitPaneMode) {
             2 -> true
-            1 -> isWide
-            else -> false
+            1 -> isMedium
+            else -> isExpanded
         } && (state.activeTab == MainTab.CHATS || state.activeTab == MainTab.GROUPS) && state.openContact != null
 
         val showFullChat = state.openContact != null && !useSplitPane
@@ -117,8 +118,7 @@ internal fun ChatLocalRootApp(
                 floatingActionButton = {
                     val showFab = !useSplitPane && (
                         state.activeTab == MainTab.CHATS ||
-                            state.activeTab == MainTab.GROUPS ||
-                            state.activeTab == MainTab.LIBRARY
+                            state.activeTab == MainTab.GROUPS
                         )
                     if (showFab) {
                         FloatingActionButton(
@@ -126,7 +126,7 @@ internal fun ChatLocalRootApp(
                                 when (state.activeTab) {
                                     MainTab.CHATS -> showAgentEditor = true to null
                                     MainTab.GROUPS -> showNewGroup = true
-                                    MainTab.LIBRARY -> showLibraryAddSheet = true
+                                    else -> Unit
                                 }
                             },
                             containerColor = extra.accent,
@@ -142,11 +142,11 @@ internal fun ChatLocalRootApp(
                     Column {
                         if (state.toolOverlay == null) {
                             NeriMiniPlayer(
-                                onOpen = { viewModel.openNeriPlayer() },
-                                modifier = if (isWide) Modifier.navigationBarsPadding() else Modifier,
+                                onOpen = { viewModel.openMediaCenter(MediaCenterTab.MUSIC) },
+                                modifier = if (isMedium) Modifier.navigationBarsPadding() else Modifier,
                             )
                         }
-                        if (!isWide) {
+                        if (!isMedium) {
                             MainBottomBar(
                                 activeTab = state.activeTab,
                                 onSelectTab = { viewModel.selectTab(it) },
@@ -161,14 +161,18 @@ internal fun ChatLocalRootApp(
                         .padding(innerPadding)
                         .statusBarsPadding(),
                 ) {
-                    if (isWide) {
+                    if (isMedium) {
                         MainNavigationRail(
                             activeTab = state.activeTab,
                             onSelectTab = { viewModel.selectTab(it) },
                         )
                     }
 
-                    val activePaneWeight = if (useSplitPane) 0.38f else 1f
+                    val activePaneWeight = when {
+                        useSplitPane && isExpanded -> 0.34f
+                        useSplitPane -> 0.40f
+                        else -> 1f
+                    }
                     Box(modifier = Modifier.weight(activePaneWeight).fillMaxHeight()) {
                         AnimatedContent(
                             targetState = state.activeTab,
@@ -209,7 +213,6 @@ internal fun ChatLocalRootApp(
                                     onScanOcrGallery = onScanGallery,
                                     onOpenAgentGenerator = { showAgentGenerator = true },
                                 )
-                                MainTab.LIBRARY -> LibraryScreen(state = state, viewModel = viewModel)
                                 MainTab.PROFILE -> ProfileScreen(
                                     state = state,
                                     viewModel = viewModel,
@@ -229,7 +232,7 @@ internal fun ChatLocalRootApp(
                                 .fillMaxHeight()
                                 .background(extra.border),
                         )
-                        Box(modifier = Modifier.weight(0.62f).fillMaxHeight()) {
+                        Box(modifier = Modifier.weight(1f - activePaneWeight).fillMaxHeight()) {
                             ChatScreen(
                                 contact = state.openContact,
                                 state = state,
@@ -259,6 +262,9 @@ internal fun ChatLocalRootApp(
                     onScanCamera = onScanCamera,
                     onScanGallery = onScanGallery,
                     onPickImageModelZip = onPickImageModelZip,
+                    onPickDocument = onPickDocument,
+                    onPickMarkdown = onPickMarkdown,
+                    onNewSkill = { showNewSkillDialog = true },
                 )
             }
         }

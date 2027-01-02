@@ -24,6 +24,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -79,7 +80,7 @@ internal fun FmTopBar(d: FmDeps) {
                         searchOpen = it.isNotBlank()
                     },
                     isGrid = isGrid,
-                    placeholder = "Buscar en Drive",
+                    placeholder = "Buscar archivos locales y nube",
                     onOpenDrawer = { scope.launch { drawerState.open() } },
                     onOpenSort = { sortMenuOpen = true },
                     onToggleGrid = { isGrid = !isGrid },
@@ -171,19 +172,19 @@ internal fun FmTopBar(d: FmDeps) {
                 }
             }
 
-            // Minimalist location / breadcrumb line
+            // Minimalist location / breadcrumb + cloud status chip
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = when {
-                        section == FileSection.APP_STORAGE && currentDirPath.isBlank() -> "Memoria de la app"
+                        section == FileSection.APP_STORAGE && currentDirPath.isBlank() -> "Local y nube"
                         section == FileSection.APP_STORAGE ->
-                            "Memoria de la app › ${File(currentDirPath).name}"
+                            "Local › ${File(currentDirPath).name}"
                         section == FileSection.TELEDRIVE_CLOUD -> "TeleDrive › Nube"
                         section == FileSection.EXTERNAL_SAF -> "Externo › ${activeSafMount?.displayName.orEmpty()}"
                         else -> section.label
@@ -193,8 +194,21 @@ internal fun FmTopBar(d: FmDeps) {
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.clickable(enabled = canGoUp) { goUp() },
                 )
+                Spacer(Modifier.width(10.dp))
+                val tdStatus by TdLibClientManager.shared.status.collectAsState()
+                val cloudReady = tdStatus.authState == com.example.data.teledrive.TdAuthState.READY
+                FilterChip(
+                    selected = cloudReady,
+                    onClick = {
+                        fmState.cloudSheetTab = 0
+                        fmState.showCloudSheet = true
+                    },
+                    label = {
+                        Text(if (cloudReady) "Nube conectada" else "Conectar nube")
+                    },
+                )
                 if (section == FileSection.TELEDRIVE_CLOUD) {
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(6.dp))
                     TextButton(
                         enabled = !isSyncingCloud,
                         onClick = {

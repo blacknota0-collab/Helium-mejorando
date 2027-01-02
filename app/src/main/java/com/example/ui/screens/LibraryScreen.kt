@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import com.example.ui.viewmodel.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,36 +14,38 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.MusicNote
-import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -54,8 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,45 +69,38 @@ import com.example.ui.components.pressScale
 import com.example.ui.theme.LocalChatColors
 import com.example.ui.viewmodel.ChatLocalViewModel
 import com.example.ui.viewmodel.MainUiState
-import com.example.ui.viewmodel.openFileManager
-import com.example.ui.viewmodel.openMediaGallery
-import com.example.ui.viewmodel.openNeriPlayer
-import com.example.ui.viewmodel.openSpaceMusic
-import com.example.ui.viewmodel.openSpacePhotos
-import com.example.ui.viewmodel.openSpaceTeleDrive
-import com.example.ui.viewmodel.openSpaceVideo
-import com.example.ui.viewmodel.openTeleDrive
-import com.example.ui.viewmodel.openUnifiedSpace
+import com.example.ui.viewmodel.deleteDocument
+import com.example.ui.viewmodel.deleteSkill
+import com.example.ui.viewmodel.openDocumentViewer
 import com.example.ui.viewmodel.renameDocument
+import com.example.ui.viewmodel.saveSkill
+import com.example.ui.viewmodel.setDocumentFolder
 
 private const val MAX_DOC_NAME_CHARS = 200
 private const val MAX_SKILL_GUIDE_CHARS = 600
 
 /**
- * Pestaña «Espacio» (MainTab.LIBRARY):
- * 3 segmentos Local / TeleDrive / Docs-Skills según documento maestro.
+ * Minimalist Document Library & Skills overlay opened from Hub.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
     state: MainUiState,
     viewModel: ChatLocalViewModel,
+    onBack: () -> Unit,
+    onAddDocument: () -> Unit,
+    onAddMarkdown: () -> Unit,
+    onNewSkill: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val extra = LocalChatColors.current
-    val haptic = LocalHapticFeedback.current
-    // 0 = Local, 1 = TeleDrive, 2 = Docs/Skills
-    var segment by remember { mutableIntStateOf(2) }
-    var docsSub by remember { mutableIntStateOf(0) } // 0 = Documentos, 1 = Skills (dentro de Docs/Skills)
+    var docsSub by remember { mutableIntStateOf(0) } // 0 = Documentos, 1 = Skills
     var query by remember { mutableStateOf("") }
+    var showAddSheet by remember { mutableStateOf(false) }
     var docForOptions by remember { mutableStateOf<DocumentInfo?>(null) }
     var docForRename by remember { mutableStateOf<DocumentInfo?>(null) }
     var docForFolder by remember { mutableStateOf<DocumentInfo?>(null) }
     var skillForEdit by remember { mutableStateOf<Pair<Int, Skill>?>(null) }
-
-    fun tap(block: () -> Unit) {
-        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        block()
-    }
 
     val normQ = remember(query) {
         TextProcessing.normalizeForSearch(query.trim())
@@ -126,154 +119,113 @@ fun LibraryScreen(
         filteredDocs.groupBy { it.folder.ifBlank { "General" } }
     }
 
-    LazyColumn(
+    Scaffold(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 96.dp),
-    ) {
-        item {
-            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
-                Text(
-                    text = "Espacio",
-                    style = MaterialTheme.typography.displayLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = when (segment) {
-                        0 -> "Archivos y media locales"
-                        1 -> "Nube TeleDrive"
-                        else -> "${state.documents.size} documentos · ${state.skills.size} skills"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = extra.mutedText,
-                )
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
+                navigationIcon = {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.testTag("library_back_button"),
+                    ) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Volver")
+                    }
+                },
+                title = {
+                    Column {
+                        Text(
+                            text = "Documentos y skills",
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "${state.documents.size} documentos · ${state.skills.size} skills",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = extra.mutedText,
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(
+                        onClick = { showAddSheet = true },
+                        modifier = Modifier.testTag("library_add_action"),
+                    ) {
+                        Icon(Icons.Outlined.Add, contentDescription = "Añadir documento o skill")
+                    }
+                },
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { showAddSheet = true },
+                containerColor = extra.accent,
+                contentColor = extra.onAccent,
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.testTag("library_fab"),
+            ) {
+                Icon(Icons.Outlined.Add, contentDescription = "Añadir")
             }
-        }
-
-        item {
-            SingleChoiceSegmentedButtonRow(
+        },
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                    .widthIn(max = 760.dp),
+                contentPadding = PaddingValues(bottom = 96.dp),
             ) {
-                SegmentedButton(
-                    selected = segment == 0,
-                    onClick = { segment = 0 },
-                    shape = SegmentedButtonDefaults.itemShape(0, 3),
-                ) { Text("Local") }
-                SegmentedButton(
-                    selected = segment == 1,
-                    onClick = { segment = 1 },
-                    shape = SegmentedButtonDefaults.itemShape(1, 3),
-                ) { Text("TeleDrive") }
-                SegmentedButton(
-                    selected = segment == 2,
-                    onClick = { segment = 2 },
-                    shape = SegmentedButtonDefaults.itemShape(2, 3),
-                ) { Text("Docs/Skills") }
-            }
-        }
-
-        // Buscador: oculto en TeleDrive (segment 1) según maestro
-        if (segment != 1) {
-            item {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = {
-                        Text(
-                            when {
-                                segment == 0 -> "Buscar en local…"
-                                docsSub == 0 -> "Buscar documento o carpeta…"
-                                else -> "Buscar skill…"
-                            },
-                        )
-                    },
-                    leadingIcon = { Icon(Icons.Outlined.Search, null, tint = extra.mutedText) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(24.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                        focusedBorderColor = extra.accent,
-                        unfocusedBorderColor = extra.border,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-            }
-        }
-
-        when (segment) {
-            0 -> {
-                // —— Local ——
-                item {
-                    SpaceQuickRow(
-                        title = "Gestor de archivos",
-                        subtitle = "Locales, ZIP y SAF",
-                        icon = Icons.Outlined.FolderOpen,
-                    ) { tap { viewModel.openFileManager() } }
-                    SpaceQuickRow(
-                        title = "Fotos",
-                        subtitle = "Galería local",
-                        icon = Icons.Outlined.PhotoLibrary,
-                    ) { tap { viewModel.openSpacePhotos() } }
-                    SpaceQuickRow(
-                        title = "Música",
-                        subtitle = "NeriPlayer",
-                        icon = Icons.Outlined.MusicNote,
-                    ) { tap { viewModel.openSpaceMusic() } }
-                    SpaceQuickRow(
-                        title = "Video",
-                        subtitle = "Galería / Video Studio",
-                        icon = Icons.Outlined.VideoLibrary,
-                    ) { tap { viewModel.openSpaceVideo() } }
-                    SpaceQuickRow(
-                        title = "Espacio unificado",
-                        subtitle = "Todo junto con filtros",
-                        icon = Icons.Outlined.Folder,
-                    ) { tap { viewModel.openUnifiedSpace() } }
-                }
-            }
-            1 -> {
-                // —— TeleDrive ——
-                item {
-                    SpaceQuickRow(
-                        title = "Abrir TeleDrive",
-                        subtitle = "Explorar y sincronizar nube",
-                        icon = Icons.Outlined.CloudDone,
-                    ) { tap { viewModel.openTeleDrive() } }
-                    SpaceQuickRow(
-                        title = "Espacio · TeleDrive",
-                        subtitle = "Vista unificada origen nube",
-                        icon = Icons.Outlined.Folder,
-                    ) { tap { viewModel.openSpaceTeleDrive() } }
-                    SpaceQuickRow(
-                        title = "Galería (local + nube)",
-                        subtitle = "Fotos y videos unidos",
-                        icon = Icons.Outlined.PhotoLibrary,
-                    ) { tap { viewModel.openMediaGallery() } }
-                }
-            }
-            else -> {
-                // —— Docs / Skills ——
                 item {
                     SingleChoiceSegmentedButtonRow(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
                     ) {
                         SegmentedButton(
                             selected = docsSub == 0,
                             onClick = { docsSub = 0 },
                             shape = SegmentedButtonDefaults.itemShape(0, 2),
+                            modifier = Modifier.testTag("library_docs_tab"),
                         ) { Text("Documentos (${state.documents.size})") }
                         SegmentedButton(
                             selected = docsSub == 1,
                             onClick = { docsSub = 1 },
                             shape = SegmentedButtonDefaults.itemShape(1, 2),
+                            modifier = Modifier.testTag("library_skills_tab"),
                         ) { Text("Skills (${state.skills.size})") }
                     }
+                }
+
+                item {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = {
+                            Text(if (docsSub == 0) "Buscar documento o carpeta…" else "Buscar skill…")
+                        },
+                        leadingIcon = { Icon(Icons.Outlined.Search, null, tint = extra.mutedText) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(24.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surface,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                            focusedBorderColor = extra.accent,
+                            unfocusedBorderColor = extra.border,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .testTag("library_search_input"),
+                    )
                 }
 
                 if (docsSub == 0) {
@@ -318,7 +270,7 @@ fun LibraryScreen(
                                                 } else {
                                                     Icons.Outlined.Description
                                                 },
-                                                null,
+                                                contentDescription = null,
                                                 tint = extra.accent,
                                             )
                                         }
@@ -381,7 +333,7 @@ fun LibraryScreen(
                                             .background(extra.accentSoft),
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        Icon(Icons.Outlined.Psychology, null, tint = extra.accent)
+                                        Icon(Icons.Outlined.Psychology, contentDescription = null, tint = extra.accent)
                                     }
                                     Spacer(Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
@@ -408,6 +360,42 @@ fun LibraryScreen(
                 }
             }
         }
+    }
+
+    if (showAddSheet) {
+        AlertDialog(
+            onDismissRequest = { showAddSheet = false },
+            title = { Text("Añadir a Documentos y skills") },
+            text = {
+                Column {
+                    ListItem(
+                        headlineContent = { Text("Añadir documento") },
+                        supportingContent = { Text("PDF, DOCX, TXT, MD, CSV o imagen con OCR") },
+                        modifier = Modifier.clickable {
+                            showAddSheet = false
+                            onAddDocument()
+                        },
+                    )
+                    ListItem(
+                        headlineContent = { Text("Nueva skill compartida") },
+                        supportingContent = { Text("Guía corta reutilizable por todos los agentes") },
+                        modifier = Modifier.clickable {
+                            showAddSheet = false
+                            onNewSkill()
+                        },
+                    )
+                    ListItem(
+                        headlineContent = { Text("Importar archivo .md") },
+                        supportingContent = { Text("Convertir en agente o skill") },
+                        modifier = Modifier.clickable {
+                            showAddSheet = false
+                            onAddMarkdown()
+                        },
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { showAddSheet = false }) { Text("Cerrar") } },
+        )
     }
 
     docForOptions?.let { doc ->
@@ -523,26 +511,4 @@ fun LibraryScreen(
             },
         )
     }
-}
-
-@Composable
-private fun SpaceQuickRow(
-    title: String,
-    subtitle: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    onClick: () -> Unit,
-) {
-    val extra = LocalChatColors.current
-    ListItem(
-        headlineContent = {
-            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        },
-        supportingContent = { Text(subtitle) },
-        leadingContent = { Icon(icon, contentDescription = null, tint = extra.accent) },
-        modifier = Modifier
-            .padding(horizontal = 12.dp, vertical = 2.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .pressScale()
-            .clickable(onClick = onClick),
-    )
 }

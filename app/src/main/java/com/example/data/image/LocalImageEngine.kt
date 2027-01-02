@@ -378,18 +378,21 @@ class LocalImageEngine(private val context: Context) {
                     val json = runCatching { JSONObject(dataStr) }.getOrNull() ?: continue
                     val kind = json.optString("type").ifBlank { currentEvent }.lowercase()
                     when (kind) {
-                        "progress" -> {
+                        "progress", "step" -> {
                             val step = json.optInt("step", 0)
                             val total = json.optInt("total_steps", request.steps)
-                            // Solo decodifica preview si el usuario lo pidió Y es un paso "mostrado"
-                            val emitPreview = wantPreview && (step % stride == 0 || step >= total)
-                            val previewB64 = if (emitPreview) json.optString("image").takeIf { it.isNotBlank() } else null
+                            val previewB64 = if (wantPreview) {
+                                json.optString("image")
+                                    .ifBlank { json.optString("preview") }
+                                    .ifBlank { json.optString("preview_image") }
+                                    .takeIf { it.isNotBlank() }
+                            } else null
                             val preview: ByteArray? = if (previewB64 != null) {
                                 val raw = decodeBase64Image(previewB64)
                                 if (raw != null) {
-                                    val pw = json.optInt("width", 0)
-                                    val ph = json.optInt("height", 0)
-                                    val pch = json.optInt("channels", 3)
+                                    val pw = json.optInt("width", 0).takeIf { it > 0 } ?: request.width
+                                    val ph = json.optInt("height", 0).takeIf { it > 0 } ?: request.height
+                                    val pch = json.optInt("channels", 3).takeIf { it > 0 } ?: 3
                                     ImagePixelCodec.toPngBytes(raw, pw, ph, pch)
                                 } else null
                             } else null

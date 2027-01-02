@@ -9,36 +9,27 @@ import kotlinx.coroutines.flow.update
  * concretos y atajos usados por Hub / Library / Home.
  */
 
-/** Abre Espacio con origen y filtro opcionales. */
 fun ChatLocalViewModel.openUnifiedSpace(
     source: SpaceSource = SpaceSource.LOCAL,
     filter: SpaceItemType = SpaceItemType.TODO,
 ) {
-    returnToSpace = false
-    _uiState.update {
-        it.copy(
-            toolOverlay = ToolOverlay.UnifiedSpace(
-                source = source,
-                filter = filter,
-            ),
-        )
+    when {
+        filter == SpaceItemType.FOTOS -> openMediaCenter(MediaCenterTab.IMAGES)
+        filter == SpaceItemType.MUSICA -> openMediaCenter(MediaCenterTab.MUSIC)
+        filter == SpaceItemType.VIDEO -> openMediaCenter(MediaCenterTab.VIDEOS)
+        filter == SpaceItemType.DOCS -> openLibrary()
+        else -> openFileManager()
     }
 }
 
-fun ChatLocalViewModel.openSpacePhotos() =
-    openUnifiedSpace(source = SpaceSource.LOCAL, filter = SpaceItemType.FOTOS)
+fun ChatLocalViewModel.openSpacePhotos() = openMediaCenter(MediaCenterTab.IMAGES)
 
-fun ChatLocalViewModel.openSpaceMusic() =
-    openUnifiedSpace(source = SpaceSource.LOCAL, filter = SpaceItemType.MUSICA)
+fun ChatLocalViewModel.openSpaceMusic() = openMediaCenter(MediaCenterTab.MUSIC)
 
-fun ChatLocalViewModel.openSpaceVideo() =
-    openUnifiedSpace(source = SpaceSource.LOCAL, filter = SpaceItemType.VIDEO)
+fun ChatLocalViewModel.openSpaceVideo() = openMediaCenter(MediaCenterTab.VIDEOS)
 
-fun ChatLocalViewModel.openSpaceTeleDrive() =
-    openUnifiedSpace(source = SpaceSource.TELEDRIVE, filter = SpaceItemType.TODO)
+fun ChatLocalViewModel.openSpaceTeleDrive() = openFileManager()
 
-fun ChatLocalViewModel.openSpaceFiles() =
-    openUnifiedSpace(source = SpaceSource.LOCAL, filter = SpaceItemType.CARPETAS)
+fun ChatLocalViewModel.openSpaceFiles() = openFileManager()
 
-fun ChatLocalViewModel.openSpaceDocs() =
-    openUnifiedSpace(source = SpaceSource.LOCAL, filter = SpaceItemType.DOCS)
+fun ChatLocalViewModel.openSpaceDocs() = openLibrary()

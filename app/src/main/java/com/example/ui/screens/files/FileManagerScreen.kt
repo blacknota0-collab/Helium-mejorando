@@ -38,7 +38,6 @@ internal val fmDocExts = setOf("pdf", "txt", "md", "doc", "docx", "xls", "xlsx",
 @Composable
 fun FileManagerView(
     onBack: () -> Unit,
-    onOpenTeleDrive: () -> Unit,
     onOpenInNeriPlayer: (() -> Unit)? = null,
     onSendTextToLocalAi: ((fileName: String, content: String, sourcePath: String) -> Unit)? = null,
 ) {
@@ -58,7 +57,6 @@ fun FileManagerView(
     d.driveDao = driveDao
     d.cloudFolders = cloudFolders
     d.onBack = onBack
-    d.onOpenTeleDrive = onOpenTeleDrive
     d.onOpenInNeriPlayer = onOpenInNeriPlayer
     d.onSendTextToLocalAi = onSendTextToLocalAi
 
@@ -175,6 +173,8 @@ fun FileManagerView(
 
     val uploadToTeleDrive = fmUploadToTeleDrive(d)
     d.uploadToTeleDrive = uploadToTeleDrive
+    val uploadBatchToTeleDrive = fmUploadBatchToTeleDrive(d)
+    d.uploadBatchToTeleDrive = uploadBatchToTeleDrive
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -210,7 +210,8 @@ fun FileManagerView(
                 },
                 onOpenTeleDrive = {
                     scope.launch { drawerState.close() }
-                    onOpenTeleDrive()
+                    fmState.cloudSheetTab = 0
+                    fmState.showCloudSheet = true
                 },
             )
         },

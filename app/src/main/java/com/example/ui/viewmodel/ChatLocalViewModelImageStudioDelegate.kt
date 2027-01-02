@@ -213,20 +213,34 @@ internal fun ChatLocalViewModel.enhanceStudioPromptWithLlmImpl(stylesCsv: String
     pushPromptUndoSnapshot()
     imageEngine.stopServer()
     executePrompt(
-        title = "Optimizando prompt",
+        title = "Optimizando prompt (E2B / E4B)",
         prompt = if (stylesCsv.isBlank()) idea.take(600) else "${idea.take(600)}\nStyle: $stylesCsv",
-        systemInstruction = "You turn a Spanish or English image idea into a Stable Diffusion 1.5 prompt. " +
-            "Answer with ONE line only: short English tags separated by commas, at most 30 tags, most important first. No explanations.",
+        systemInstruction = "You convert a Spanish or English image idea into an optimized Stable Diffusion 1.5 prompt. " +
+            "Respond with EXACTLY two lines and no explanations:\n" +
+            "POSITIVE: concise English comma-separated tags (max 30 tags, subject first)\n" +
+            "NEGATIVE: concise English comma-separated tags to avoid quality/anatomy/style errors (max 20 tags)",
         temperature = 0.4,
     ) { raw ->
-        val line = raw.lines().firstOrNull { it.contains(',') } ?: raw
-        val merged = if (stylesCsv.isBlank()) line else "$stylesCsv, $line"
-        val trimmed = TextProcessing.trimPromptTokens(merged.substringAfter(':').trim(' ', '"', '*', '.'))
+        val posLine = raw.lines()
+            .firstOrNull { it.trim().startsWith("POSITIVE:", ignoreCase = true) }
+            ?.substringAfter(':')
+            ?: raw.lines().firstOrNull { it.contains(',') }
+            ?: raw
+        val negLine = raw.lines()
+            .firstOrNull { it.trim().startsWith("NEGATIVE:", ignoreCase = true) }
+            ?.substringAfter(':')
+            .orEmpty()
+        val mergedPos = if (stylesCsv.isBlank()) posLine else "$stylesCsv, $posLine"
+        val trimmedPos = TextProcessing.trimPromptTokens(mergedPos.trim(' ', '"', '*', '.'))
+        val trimmedNeg = negLine.trim(' ', '"', '*', '.')
+            .takeIf { it.isNotBlank() }
+            ?.let { TextProcessing.trimPromptTokens(it) }
         _uiState.update {
             it.copy(
                 toolOverlay = ToolOverlay.ImageStudio,
                 imageStudio = it.imageStudio.copy(
-                    prompt = trimmed,
+                    prompt = trimmedPos,
+                    negativePrompt = trimmedNeg ?: it.imageStudio.negativePrompt,
                     originalIdeaEs = it.imageStudio.originalIdeaEs.ifBlank { idea },
                     errorText = null,
                 ),

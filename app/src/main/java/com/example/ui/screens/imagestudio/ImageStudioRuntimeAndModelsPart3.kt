@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
@@ -49,11 +50,7 @@ import kotlin.math.roundToInt
 @Composable
 internal fun LiveProgressCard(studio: ImageStudioState) {
     val extra = LocalChatColors.current
-    // BitmapFactory.Options con RGB_565: ~50% menos RAM que ARGB_8888.
-    // Antes se decodificaba con ARGB_8888 (4 bytes/píxel). Un preview 512×512
-    // pasaba de 1 MB a 0.5 MB. Con 20-40 pasos de difusión, esto ahorra ~10-20 MB
-    // de allocations secuenciales por generación.
-    val previewBitmap = remember(studio.livePreviewBytes) {
+    val previewBitmap = remember(studio.livePreviewVersion, studio.livePreviewBytes) {
         studio.livePreviewBytes?.let { bytes ->
             runCatching {
                 BitmapFactory.decodeByteArray(
@@ -65,24 +62,6 @@ internal fun LiveProgressCard(studio: ImageStudioState) {
                     },
                 )
             }.getOrNull()
-        }
-    }
-    // Keep a 2-slot ring buffer so superseded SSE preview bitmaps are recycled cleanly without draw races
-    val previewBuffer = remember { ArrayDeque<Bitmap>() }
-    DisposableEffect(previewBitmap) {
-        if (previewBitmap != null && !previewBitmap.isRecycled) {
-            previewBuffer.addLast(previewBitmap)
-            while (previewBuffer.size > 2) {
-                val old = previewBuffer.removeFirst()
-                if (old !== previewBitmap && !old.isRecycled) old.recycle()
-            }
-        }
-        onDispose { }
-    }
-    DisposableEffect(Unit) {
-        onDispose {
-            previewBuffer.forEach { if (!it.isRecycled) it.recycle() }
-            previewBuffer.clear()
         }
     }
 
@@ -160,13 +139,49 @@ internal fun LiveProgressCard(studio: ImageStudioState) {
                     modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
                 )
             }
-            previewBitmap?.takeIf { !it.isRecycled }?.let { bmp ->
-                Image(
-                    bitmap = bmp.asImageBitmap(),
-                    contentDescription = "Vista previa de generación",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp)),
-                )
+            if (studio.showLivePreview) {
+                val bmp = previewBitmap
+                if (bmp != null && !bmp.isRecycled) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = "Vista previa de generación",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .widthIn(max = 420.dp)
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(14.dp)),
+                    )
+                } else if (studio.isGenerating) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .widthIn(max = 420.dp)
+                            .fillMaxWidth()
+                            .aspectRatio(1f),
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(16.dp),
+                        ) {
+                            androidx.compose.material3.CircularProgressIndicator(
+                                color = extra.accent,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(30.dp),
+                            )
+                            Text(
+                                text = "Esperando vista previa en vivo…",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = extra.mutedText,
+                                modifier = Modifier.padding(top = 10.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -210,6 +225,8 @@ internal fun LatestResultCard(
                 contentDescription = record.prompt,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .widthIn(max = 420.dp)
                     .fillMaxWidth()
                     .aspectRatio(1f)
                     .clip(RoundedCornerShape(14.dp))

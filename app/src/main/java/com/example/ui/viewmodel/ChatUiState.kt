@@ -29,7 +29,14 @@ import com.example.data.model.SpaceItemType
 import com.example.data.model.SpaceSource
 import java.io.File
 
-enum class MainTab { CHATS, GROUPS, TOOLS, LIBRARY, PROFILE }
+enum class MainTab { CHATS, GROUPS, TOOLS, PROFILE }
+
+enum class MediaCenterTab(val label: String) {
+    ALL("Todo"),
+    IMAGES("Imágenes"),
+    VIDEOS("Videos"),
+    MUSIC("Música"),
+}
 
 sealed interface ToolOverlay {
     data class Busy(
@@ -92,19 +99,12 @@ sealed interface ToolOverlay {
         val answer: String,
         val sourceExcerpts: String,
     ) : ToolOverlay
-    data class PromptStudio(val positive: String = "", val negative: String = defaultNegativePrompt) : ToolOverlay
     data object ImageStudio : ToolOverlay
-    data object VideoStudio : ToolOverlay
     data object SafeSearch : ToolOverlay
-    data object TeleDrive : ToolOverlay
     data object FileManager : ToolOverlay
-    data object NeriPlayer : ToolOverlay
-    data object MediaGallery : ToolOverlay
+    data class MediaCenter(val initialTab: MediaCenterTab = MediaCenterTab.ALL) : ToolOverlay
+    data object Library : ToolOverlay
     data object CloudAiVault : ToolOverlay
-    data class UnifiedSpace(
-        val source: SpaceSource = SpaceSource.LOCAL,
-        val filter: SpaceItemType = SpaceItemType.TODO,
-    ) : ToolOverlay
     data class LocalFileChat(
         val fileName: String? = null,
         val content: String? = null,
@@ -120,9 +120,6 @@ sealed interface ToolOverlay {
 
 enum class SourcePurpose { QUIZ, DOC_QA, MIND_MAP }
 enum class DocPurpose { TRAINER, RUSH_HOUR, SUMMARY, COMPARE_FIRST, COMPARE_SECOND, PROCEDURE }
-
-private const val defaultNegativePrompt =
-    "text, watermark, lowres, blurry, bad anatomy, bad hands, extra fingers, deformed"
 
 sealed interface UiEvent {
     data class Toast(val message: String) : UiEvent

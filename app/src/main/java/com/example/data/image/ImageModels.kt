@@ -209,6 +209,7 @@ data class ImageStudioState(
     val progressTotalSteps: Int = 0,
     val statusText: String = "",
     val livePreviewBytes: ByteArray? = null,
+    val livePreviewVersion: Int = 0,
     val latestResult: GeneratedImageRecord? = null,
     val errorText: String? = null,
 )

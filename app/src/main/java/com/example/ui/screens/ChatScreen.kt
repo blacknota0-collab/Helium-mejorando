@@ -506,8 +506,8 @@ fun ChatScreen(
                                     onClick = { showMoreMenu = false; showReplyLengthDialog = true },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Prompt de imagen") },
-                                    onClick = { showMoreMenu = false; viewModel.openPromptStudio() },
+                                    text = { Text("Estudio de imagen") },
+                                    onClick = { showMoreMenu = false; viewModel.openImageStudio() },
                                 )
                             }
                         }

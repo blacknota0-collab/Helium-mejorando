@@ -72,7 +72,7 @@ fun DriveCreateBottomSheet(
             if (onOpenTeleDrive != null) {
                 SheetActionRow(
                     icon = Icons.Outlined.CloudUpload,
-                    label = "Abrir TeleDrive (nube)",
+                    label = "Cuenta y cola en la nube",
                     onClick = { onDismiss(); onOpenTeleDrive() },
                 )
             }

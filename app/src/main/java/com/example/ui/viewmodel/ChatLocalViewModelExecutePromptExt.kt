@@ -201,31 +201,16 @@ fun ChatLocalViewModel.cancelBusyTool() {
 }
 
 fun ChatLocalViewModel.dismissOverlay() {
-
     val current = _uiState.value.toolOverlay
-    val next = if (returnToSpace && current !is ToolOverlay.UnifiedSpace) {
-        ToolOverlay.UnifiedSpace()
-    } else {
-        null
-    }
     returnToSpace = false
-
     if (current == ToolOverlay.ImageStudio && !_uiState.value.imageStudio.isGenerating) {
-
         imageEngine.stopServer()
-
     }
-
     _uiState.update {
-
         it.copy(
-
-            toolOverlay = next,
-
+            toolOverlay = null,
             imageStudio = it.imageStudio.copy(runtime = imageEngine.getRuntimeStatus()),
-
         )
-
     }
 
     when (current) {

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.Delete
@@ -21,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.files.FileManagerEngine
@@ -53,6 +55,22 @@ internal fun FmSelectionBar(d: FmDeps) {
             modifier = Modifier.weight(1f),
         )
         val chosen = displayedEntries.filter { it.id in selectedIds }
+        val hasLocalFiles = chosen.any { !it.isDirectory && !it.isCloud }
+        if (hasLocalFiles) {
+            IconButton(
+                onClick = {
+                    d.uploadBatchToTeleDrive(chosen)
+                    selectedIds = emptySet()
+                },
+                modifier = Modifier.testTag("fm_selection_upload_cloud"),
+            ) {
+                Icon(
+                    Icons.Outlined.CloudUpload,
+                    contentDescription = "Subir a la nube",
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
         IconButton(onClick = {
             clipboard = FmClipboard(FmClipboardMode.CUT, chosen)
             selectedIds = emptySet()

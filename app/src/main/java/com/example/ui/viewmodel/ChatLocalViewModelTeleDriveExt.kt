@@ -4,14 +4,14 @@ import com.example.data.model.ModelSlot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.update
 
-/** Opens the hardened TeleDrive & Hybrid Cloud AI hub overlay. */
+/** Opens the unified File Manager (Local + TeleDrive cloud merged). */
 fun ChatLocalViewModel.openTeleDrive() {
     _uiState.update { cur ->
-        cur.copy(toolOverlay = ToolOverlay.TeleDrive)
+        cur.copy(toolOverlay = ToolOverlay.FileManager)
     }
 }
 
-/** Opens the standalone minimalist File Manager directly from Herramientas. */
+/** Opens the unified File Manager (Local + TeleDrive cloud merged). */
 fun ChatLocalViewModel.openFileManager() {
     _uiState.update { cur ->
         cur.copy(toolOverlay = ToolOverlay.FileManager)

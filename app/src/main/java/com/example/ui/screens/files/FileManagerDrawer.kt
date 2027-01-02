@@ -305,7 +305,7 @@ fun FileManagerDrawerContent(
 
             NavigationDrawerItem(
                 icon = { Icon(Icons.Outlined.CloudDone, contentDescription = null) },
-                label = { Text("Abrir TeleDrive completo") },
+                label = { Text("Cuenta, cola y bóveda") },
                 selected = false,
                 onClick = onOpenTeleDrive,
                 modifier = Modifier

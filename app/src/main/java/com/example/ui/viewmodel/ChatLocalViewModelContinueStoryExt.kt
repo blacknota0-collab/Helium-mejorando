@@ -61,40 +61,24 @@ fun ChatLocalViewModel.deleteStory(story: StoryEntry) {
 
 
 
-// ---------- Local Dream Prompt Studio ----------
+// ---------- Local Dream Prompt Studio (merged into Image Studio) ----------
 
 fun ChatLocalViewModel.openPromptStudio() {
-
-    _uiState.update { it.copy(toolOverlay = ToolOverlay.PromptStudio()) }
-
+    openImageStudio()
 }
 
 fun ChatLocalViewModel.generateImagePrompt(idea: String, styles: String) {
-
-    if (idea.isBlank()) return
-
-    executePrompt(
-
-        title = "Creando prompt",
-
-        prompt = if (styles.isBlank()) idea.take(600) else "${idea.take(600)}\nStyle: $styles",
-
-        systemInstruction = "You turn a Spanish idea into an image prompt. Answer with ONE line only: " +
-
-            "short English tags separated by commas, at most 30 tags, most important first. No explanations.",
-
-        temperature = 0.4,
-
-    ) { raw ->
-
-        val line = raw.lines().firstOrNull { it.contains(',') } ?: raw
-
-        val trimmed = TextProcessing.trimPromptTokens("$styles, ${line.substringAfter(':').trim(' ', '"', '*', '.')}")
-
-        _uiState.update { it.copy(toolOverlay = ToolOverlay.PromptStudio(positive = trimmed)) }
-
+    val cleanIdea = idea.trim()
+    if (cleanIdea.isBlank()) return
+    _uiState.update { cur ->
+        cur.copy(
+            imageStudio = cur.imageStudio.copy(
+                prompt = cleanIdea,
+                originalIdeaEs = cleanIdea,
+            ),
+        )
     }
-
+    enhanceStudioPromptWithLlm(styles)
 }
 
 fun ChatLocalViewModel.launchLocalDream() {
