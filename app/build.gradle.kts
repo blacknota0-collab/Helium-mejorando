@@ -14,11 +14,11 @@ android {
     applicationId = "com.aistudio.chatlocal.uzlfvu"
     minSdk = 29
     targetSdk = 37
-    versionCode = 87
-    versionName = "8.14"
+    versionCode = 88
+    versionName = "8.15"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-    ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+    ndk { abiFilters += listOf("arm64-v8a") }
   }
 
   androidResources {
@@ -57,8 +57,10 @@ android {
     debug {
       signingConfig = signingConfigs.getByName("debugConfig")
       isDebuggable = true
-      isMinifyEnabled = false
+      // R8 solo recorta código sin usar (sin ofuscar) para bajar el peso del dex
+      isMinifyEnabled = true
       isShrinkResources = false
+      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro", "proguard-debug.pro")
     }
   }
   compileOptions {
@@ -98,7 +100,7 @@ android {
     includeInBundle = true
   }
   lint {
-    // La app empaqueta arm64-v8a (Local Dream + QNN V75) y x86_64 (emulador / vista previa)
+    // La app empaqueta solo arm64-v8a (Local Dream + QNN V75)
     disable += "ChromeOsAbiSupport"
     lintConfig = file("lint.xml")
   }
