@@ -1154,7 +1154,19 @@ fun FileManagerView(
                 {
                     scope.launch {
                         val txt = withContext(Dispatchers.IO) {
-                            runCatching { File(entry.path).readText().take(256 * 1024) }.getOrDefault("")
+                            runCatching {
+                                // Lee como máximo 256K caracteres sin cargar el archivo entero en RAM
+                                File(entry.path).bufferedReader().use { reader ->
+                                    val buf = CharArray(256 * 1024)
+                                    var n = 0
+                                    while (n < buf.size) {
+                                        val read = reader.read(buf, n, buf.size - n)
+                                        if (read < 0) break
+                                        n += read
+                                    }
+                                    String(buf, 0, n)
+                                }
+                            }.getOrDefault("")
                         }
                         if (txt.isNotBlank()) onSendTextToLocalAi(entry.name, txt, entry.path)
                         else toast("No se pudo leer texto del archivo.")

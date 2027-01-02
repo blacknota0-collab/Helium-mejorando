@@ -69,3 +69,7 @@ feat: unify Espacio (source/filter), Hub labels, Alive UI space shortcuts
 ### HomeScreen.kt (ContactsListScreen)
 - Píldora de estado usa `AliveStatusOrb` (respira si modelo en RAM o térmico activo)
 - Carrusel horizontal de chats **fijados** (oculto con búsqueda o filtro de etiqueta)
+
+## 8.17
+- Perfil: 4 bloques plegados por defecto.
+- Gestor de archivos: "analizar con IA" ya no carga archivos grandes completos en RAM.

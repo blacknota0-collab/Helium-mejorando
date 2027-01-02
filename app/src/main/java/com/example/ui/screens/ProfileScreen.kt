@@ -52,6 +52,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,7 +62,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.ModelSlot
-import com.example.ui.components.SectionHeader
 import com.example.ui.theme.AccentAmber
 import com.example.ui.theme.AccentAmethyst
 import com.example.ui.theme.AccentCobalt
@@ -109,6 +109,10 @@ fun ProfileScreen(
     var aboutText by remember { mutableStateOf(state.settings.aboutUser) }
     var newFactText by remember { mutableStateOf("") }
     var showAdvanced by remember { mutableStateOf(false) }
+    var open0 by rememberSaveable { mutableStateOf(false) }
+    var open1 by rememberSaveable { mutableStateOf(false) }
+    var open2 by rememberSaveable { mutableStateOf(false) }
+    var open3 by rememberSaveable { mutableStateOf(false) }
     val mem = state.deviceMemoryInfo
 
     // Logs de backup: memoizados para no re-join en cada recomposición.
@@ -137,8 +141,8 @@ fun ProfileScreen(
 
         // Dual Model Card
         item {
-            SectionHeader("Modelos de IA local (E2B / E4B)")
-            Surface(
+            CollapsibleHeader("Modelos IA (E2B / E4B)", open0) { open0 = !open0 }
+            if (open0) Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surface,
                 modifier = Modifier
@@ -345,8 +349,8 @@ fun ProfileScreen(
         // Personal Context
         item {
             Spacer(Modifier.height(10.dp))
-            SectionHeader("Contexto personal")
-            Surface(
+            CollapsibleHeader("Contexto y voz", open1) { open1 = !open1 }
+            if (open1) Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surface,
                 modifier = Modifier
@@ -447,8 +451,8 @@ fun ProfileScreen(
         // Appearance
         item {
             Spacer(Modifier.height(10.dp))
-            SectionHeader("Apariencia y pantalla")
-            Surface(
+            CollapsibleHeader("Apariencia y memoria", open2) { open2 = !open2 }
+            if (open2) Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surface,
                 modifier = Modifier
@@ -599,8 +603,8 @@ fun ProfileScreen(
         // Backups
         item {
             Spacer(Modifier.height(10.dp))
-            SectionHeader("Copia de seguridad (.zip)")
-            Surface(
+            CollapsibleHeader("Respaldo (.zip)", open3) { open3 = !open3 }
+            if (open3) Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surface,
                 modifier = Modifier
@@ -760,5 +764,26 @@ private fun ModelSlotRow(
                 Text(if (installed) "Cambiar" else "Elegir")
             }
         }
+    }
+}
+@Composable
+private fun CollapsibleHeader(title: String, open: Boolean, onToggle: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onToggle)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+            contentDescription = if (open) "Contraer" else "Expandir",
+        )
     }
 }
