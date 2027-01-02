@@ -56,3 +56,8 @@ Se avanza el rediseño del documento maestro:
 ```
 feat: unify Espacio (source/filter), Hub labels, Alive UI space shortcuts
 ```
+
+## Fix build 2027-01-02
+
+- `ChatLocalViewModelSpaceExt.kt`: import `kotlinx.coroutines.flow.update`
+- `UnifiedSpaceScreen.kt`: quitado import erróneo de `openStorageCleaner` (es método del ViewModel, no extensión)

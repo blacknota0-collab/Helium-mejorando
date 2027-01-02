@@ -2,13 +2,11 @@ package com.example.ui.viewmodel
 
 import com.example.data.model.SpaceItemType
 import com.example.data.model.SpaceSource
+import kotlinx.coroutines.flow.update
 
 /**
  * Extensiones de «Espacio» unificado: abre el overlay con origen y filtro
  * concretos y atajos usados por Hub / Library / Home.
- *
- * Compatibilidad: [openUnifiedSpace] sin args se mantiene en CloudAiChatExt
- * y delega aquí con valores por defecto.
  */
 
 /** Abre Espacio con origen y filtro opcionales. */
