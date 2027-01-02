@@ -57,7 +57,15 @@ Se avanza el rediseño del documento maestro:
 feat: unify Espacio (source/filter), Hub labels, Alive UI space shortcuts
 ```
 
-## Fix build 2027-01-02
+## Iteración 2 — Library 3 segmentos + Home fijados
 
-- `ChatLocalViewModelSpaceExt.kt`: import `kotlinx.coroutines.flow.update`
-- `UnifiedSpaceScreen.kt`: quitado import erróneo de `openStorageCleaner` (es método del ViewModel, no extensión)
+### LibraryScreen.kt
+- Título **Espacio**
+- 3 segmentos: **Local** / **TeleDrive** / **Docs/Skills**
+- Buscador oculto en TeleDrive
+- Accesos rápidos con `pressScale` + hápticos a FileManager, Fotos, Música, Video, TeleDrive, Espacio unificado
+- Docs/Skills conserva listado, renombrar, carpeta y skills
+
+### HomeScreen.kt (ContactsListScreen)
+- Píldora de estado usa `AliveStatusOrb` (respira si modelo en RAM o térmico activo)
+- Carrusel horizontal de chats **fijados** (oculto con búsqueda o filtro de etiqueta)

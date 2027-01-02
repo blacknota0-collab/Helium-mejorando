@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -63,7 +64,9 @@ import com.example.data.model.ContactItem
 import com.example.data.model.GlobalSearchResult
 import com.example.data.model.TextProcessing
 import com.example.ui.components.AgentAvatar
+import com.example.ui.components.AliveStatusOrb
 import com.example.ui.components.EmptyStateArt
+import com.example.ui.components.pressScale
 import com.example.ui.components.SectionHeader
 import com.example.ui.theme.HighlightAll
 import com.example.ui.theme.LocalChatColors
@@ -161,11 +164,10 @@ fun ContactsListScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(dotColor),
+                            AliveStatusOrb(
+                                active = state.isModelLoaded || thermalSeverity >= 1,
+                                color = dotColor,
+                                size = 8.dp,
                             )
                             Text(
                                 text = when {
@@ -301,6 +303,57 @@ fun ContactsListScreen(
         }
 
         // Contacts
+        // Carrusel de fijados (solo sin búsqueda ni filtro de etiqueta)
+        val pinned = remember(filteredContacts, state.homeSearchQuery, state.activeTagFilter) {
+            if (state.homeSearchQuery.isNotBlank() || state.activeTagFilter.isNotBlank()) emptyList()
+            else filteredContacts.filter { it.isPinned }
+        }
+        if (pinned.isNotEmpty()) {
+            item {
+                Text(
+                    text = "Fijados",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = extra.mutedText,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                )
+            }
+            item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(pinned, key = { "pin_" + it.file.path }) { contact ->
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = extra.accentSoft,
+                            modifier = Modifier
+                                .pressScale()
+                                .clip(RoundedCornerShape(18.dp))
+                                .combinedClickable(
+                                    onClick = { onOpenContact(contact) },
+                                    onLongClick = { onLongPressContact(contact) },
+                                ),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                AgentAvatar(name = contact.name, agent = contact.members.firstOrNull(), isGroup = contact.isGroup, size = 28.dp)
+                                Text(
+                                    text = contact.name,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.width(96.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         if (filteredContacts.isEmpty() && state.globalSearchResults.isEmpty()) {
             item {
                 EmptyStateArt(
