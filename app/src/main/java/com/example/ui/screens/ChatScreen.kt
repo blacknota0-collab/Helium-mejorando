@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.viewmodel.addFavorite
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager

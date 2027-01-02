@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.viewmodel.saveTextAsNote
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding

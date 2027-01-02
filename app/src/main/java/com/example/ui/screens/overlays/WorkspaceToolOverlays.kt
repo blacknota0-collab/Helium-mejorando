@@ -1,5 +1,10 @@
 package com.example.ui.screens.overlays
 
+import com.example.ui.viewmodel.openNotes
+import com.example.ui.viewmodel.addOrUpdateNote
+import com.example.ui.viewmodel.deleteNote
+import com.example.ui.viewmodel.updateFavoriteTag
+import com.example.ui.viewmodel.deleteFavorite
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.widget.Toast

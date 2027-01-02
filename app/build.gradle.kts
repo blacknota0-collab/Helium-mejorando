@@ -14,8 +14,8 @@ android {
     applicationId = "com.aistudio.chatlocal.uzlfvu"
     minSdk = 29
     targetSdk = 37
-    versionCode = 88
-    versionName = "8.15"
+    versionCode = 89
+    versionName = "8.16"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     ndk { abiFilters += listOf("arm64-v8a") }
@@ -191,4 +191,20 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.tooling)
   "ksp"(libs.androidx.room.compiler)
   // "ksp"(libs.moshi.kotlin.codegen)
+}
+
+// Robolectric: Gradle descarga los jars de Android (con caché y reintentos) y los tests corren sin red
+val robolectricJars = tasks.register<Sync>("robolectricJars") {
+  listOf("14-robolectric-10818077-i7", "16-robolectric-13921718-i7").forEach { v ->
+    from(project.configurations.detachedConfiguration(project.dependencies.create("org.robolectric:android-all-instrumented:$v")))
+  }
+  into(project.layout.buildDirectory.dir("robolectric"))
+}
+
+val robolectricDir = layout.buildDirectory.dir("robolectric").get().asFile.absolutePath
+
+tasks.withType<Test>().configureEach {
+  dependsOn(robolectricJars)
+  systemProperty("robolectric.offline", "true")
+  systemProperty("robolectric.dependency.dir", robolectricDir)
 }
