@@ -89,3 +89,6 @@ feat: unify Espacio (source/filter), Hub labels, Alive UI space shortcuts
 
 ## 8.22
 - Segunda tanda: 23 archivos grandes divididos, sin cambios de funcionamiento.
+
+## 8.23
+- Tercera tanda: 9 archivos grandes divididos, sin cambios de funcionamiento.

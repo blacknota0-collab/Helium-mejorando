@@ -14,8 +14,8 @@ android {
     applicationId = "com.aistudio.chatlocal.uzlfvu"
     minSdk = 29
     targetSdk = 37
-    versionCode = 95
-    versionName = "8.22"
+    versionCode = 96
+    versionName = "8.23"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     ndk { abiFilters += listOf("arm64-v8a") }
