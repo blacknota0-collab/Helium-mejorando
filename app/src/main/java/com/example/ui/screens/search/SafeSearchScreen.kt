@@ -1,5 +1,6 @@
 package com.example.ui.screens.search
 
+import com.example.ui.viewmodel.*
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast

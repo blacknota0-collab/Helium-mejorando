@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.viewmodel.*
 import com.example.ui.viewmodel.openNotes
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
